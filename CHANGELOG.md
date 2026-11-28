@@ -2,6 +2,11 @@
 
 All notable changes to this project. Newest first.
 
+## Unreleased
+
+- Isolated the legacy `hive.factory.llm_wrapper` as a test-only mock shim: removed the dead `_SENTINEL`/global-router path and made injected-router failures fail closed unless mock fallback is explicitly allowed.
+- Added `docs/P2_DEBT_TRIAGE.md` with a small, evidence-backed classification of marker and broad-exception debt; no broad behavior rewrite.
+
 ## v1.71.0 — 2026-11-28 — Runtime hardening, bounded dev flows, and evidence contracts
 
 - LLM router no longer injects `MockProvider` implicitly; mock-only runs require `NEXUS_ALLOW_MOCK_PROVIDER=1`.
