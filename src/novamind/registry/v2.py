@@ -235,6 +235,40 @@ class UnifiedRegistry:
 
         return module
 
+    def declared_names(self) -> frozenset[str]:
+        """Every declared name — callers must not filter the registry itself."""
+        return frozenset(self._specs)
+
+    def authorize_execution(
+        self, name: str, *, permission: str = "execute_agent"
+    ) -> str:
+        """Canonical RBAC gate before this registry loads anything."""
+        from src.orchestrator.execution_facade import authorize_agent
+
+        return authorize_agent(
+            name, allowlist=self.declared_names(), permission=permission
+        )
+
+    def execute_agent(
+        self,
+        name: str,
+        prompt: str,
+        *,
+        invoker: Any,
+        permission: str = "execute_agent",
+    ) -> Any:
+        """Run a declared agent through the single execution facade."""
+        from src.orchestrator.execution_facade import invoke_agent
+
+        return invoke_agent(
+            name,
+            prompt=prompt,
+            invoker=invoker,
+            loader=self.load_agent,
+            allowlist=self.declared_names(),
+            permission=permission,
+        )
+
 
 # ═══════════════════════════════════════════════════════════════
 # التسجيل الفعلي — 80 وكيل

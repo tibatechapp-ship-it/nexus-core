@@ -24,11 +24,23 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
+from src.orchestrator.execution_facade import (
+    EXECUTE_AGENT_PERMISSION,
+    authorize_agent,
+    invoke_agent,
+)
 from src.orchestrator.registry import AgentRegistry, AgentSpec, get_registry
 
-__all__ = ["get_unified_registry", "UNIFIED_TOTAL", "NOVA_YAML"]
+__all__ = [
+    "get_unified_registry",
+    "execution_allowlist",
+    "authorize_execution",
+    "execute_agent",
+    "UNIFIED_TOTAL",
+    "NOVA_YAML",
+]
 
 ROOT = Path(__file__).resolve().parents[2]
 NOVA_YAML = ROOT / "src" / "novamind" / "registry" / "data" / "nova.yaml"
@@ -40,7 +52,7 @@ UNIFIED_TOTAL = 91
 
 def _novamind_specs() -> List[AgentSpec]:
     """اسقط سجلات nova.yaml إلى واصفات توجيه — yaml بلا استيراد وحدات."""
-    import yaml  # تبعية معلنة في المشروع (pyproject) — تُستخدم في fleet/inventory.py
+    import yaml  # type: ignore[import-untyped]  # تبعية معلنة في المشروع (pyproject)
 
     try:
         data = yaml.safe_load(NOVA_YAML.read_text(encoding="utf-8"))
@@ -114,3 +126,35 @@ def get_unified_registry() -> UnifiedRegistry:
     if _unified is None:
         _unified = UnifiedRegistry()
     return _unified
+
+
+def execution_allowlist() -> frozenset[str]:
+    """Declared candidate names — the registry itself stays unfiltered."""
+    return frozenset(spec.name for spec in get_unified_registry().all())
+
+
+def authorize_execution(
+    name: str, *, permission: str = EXECUTE_AGENT_PERMISSION
+) -> str:
+    """Check RBAC at the unified-registry boundary before any load happens."""
+    return authorize_agent(name, allowlist=execution_allowlist(), permission=permission)
+
+
+def execute_agent(
+    name: str,
+    prompt: str,
+    *,
+    invoker: Callable[[Any, str], Any],
+    permission: str = EXECUTE_AGENT_PERMISSION,
+) -> Any:
+    """Run a declared agent through the single execution facade."""
+    from nova.registry import REGISTRY
+
+    return invoke_agent(
+        name,
+        prompt=prompt,
+        invoker=invoker,
+        loader=REGISTRY.load_agent,
+        allowlist=execution_allowlist(),
+        permission=permission,
+    )
