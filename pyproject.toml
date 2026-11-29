@@ -170,6 +170,8 @@ files = [
 ]
 
 # ─── pytest ─────────────────────────────────────────────────────────────────
+# Single source of pytest configuration (P1-2): the legacy pytest.ini was removed
+# because it shadowed this section and silently dropped strict options.
 [tool.pytest.ini_options]
 minversion = "7.0"
 testpaths = ["tests"]
@@ -178,9 +180,9 @@ testpaths = ["tests"]
 pythonpath = [".", "src"]
 addopts = "-ra --strict-markers --strict-config"
 markers = [
-    "adversarial: adversarial attack vector (tests/adversarial)",
-    "slow: resource-heavy vector (large payloads)",
-    "integration: marks integration tests",
+    "adversarial: adversarial-security suite (98 attack vectors: injection, DOS, manipulation, chaos, fuzz)",
+    "slow: resource-heavy test, excluded from fast loops",
+    "integration: real subprocess / real dependency test",
     "unit: marks unit tests",
 ]
 # The deep test-suites (phases 1-5) mix sync and async tests.
@@ -204,12 +206,12 @@ omit = [
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
-# The deep security/performance suites must keep overall coverage this high.
-# Measured: 100.00% with the full dependency set, 99.68% when the optional
-# extras (sqlite-vec / openai / sse-starlette) are absent, as on GitHub
-# Actions. The floor is 99 — high enough to catch any real regression, with
-# margin for the optional-dependency skip path (100 would fail on CI alone).
-fail_under = 98
+# P1-2: the previous 98 here contradicted CI's explicit `--cov-fail-under=95`.
+# 95 is the canonical framework gate and is never weakened; this value only
+# makes a bare local `pytest --cov` agree with CI. It replaces the older note
+# about a 99% margin measured with optional extras — that note was stale.
+# tests/test_pytest_config.py rejects any drift between this value and CI.
+fail_under = 95
 exclude_lines = [
     "pragma: no cover",
     "if __name__ == .__main__.:",

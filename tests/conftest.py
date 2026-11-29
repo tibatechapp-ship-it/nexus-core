@@ -25,11 +25,10 @@ ROOT: Path = Path(__file__).resolve().parent.parent
 _TESTS_DIR: Path = Path(__file__).resolve().parent
 _ADVERSARIAL_DIR: Path = _TESTS_DIR / "adversarial"
 
-# Path bootstrap FIRST (v1.58.0): pytest.ini shadows pyproject's
-# ``pythonpath = [".", "src"]``, so without this the ``nova.*``/``novamind.*``
-# top-level imports resolved only when the ini happened to apply. Insert ROOT
-# (``src.*`` package imports) and SRC (``nova``/``novamind`` top-level
-# packages) before every other entry so collection order can never break them.
+# Path bootstrap FIRST: keep ROOT (``src.*`` imports) and SRC (top-level
+# ``nova``/``novamind`` imports) ahead of every other entry so collection order
+# can never break them. P1-2 made pyproject.toml the single pytest config source
+# and removed the legacy pytest.ini that used to shadow its ``pythonpath``.
 _SRC = ROOT / "src"
 for _entry in (str(_SRC), str(ROOT)):
     if _entry not in sys.path:

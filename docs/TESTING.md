@@ -57,6 +57,16 @@ The dev extra installs `pytest-asyncio` (async deep tests), `pytest-benchmark`
 
 `pytest` picks up its configuration from `pyproject.toml`
 (`[tool.pytest.ini_options]` and `[tool.coverage.*]`), so no flags are required.
+P1-2 removed the legacy `pytest.ini` that used to shadow those settings; the
+same file also declares the canonical framework floor (`fail_under = 95`,
+matching CI's `--cov-fail-under=95`) and the bounded P1-1 novamind subset.
+
+The non-blocking novamind coverage report uses
+`python scripts/novamind_coverage.py --config` to generate a coverage ini from
+`[tool.nexus.novamind_quality_gate].files` — the same file list already used by
+the P1-1 ruff/mypy/annotation gate. There is no second list and no extra gate:
+that report stays `continue-on-error`, while the framework gate stays at 95%.
+`tests/test_pytest_config.py` rejects drift between these sources.
 
 ---
 

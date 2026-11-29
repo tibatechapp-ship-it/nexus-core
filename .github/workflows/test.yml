@@ -51,6 +51,8 @@ jobs:
             opentelemetry-exporter-otlp-proto-grpc
 
       # ── Layer 1: the stdlib-only framework (hard gate, ≥95% coverage) ──────
+      # P1-2: pyproject.toml [tool.coverage.report].fail_under mirrors this
+      # explicit CLI floor; tests/test_pytest_config.py rejects any drift.
       - name: Framework test suite with coverage (floor 95%)
         run: pytest --cov --cov-fail-under=95 --ignore=tests/novamind
 
@@ -87,11 +89,16 @@ jobs:
           ZAI_API_KEY_1: test
           GROQ_API_KEY_1: test
 
-      - name: Novamind full suite (non-blocking report)
+      - name: Novamind full suite + P1-1 subset coverage (non-blocking report)
         if: always()
         continue-on-error: true
         run: |
-          pytest tests/novamind --cov=src/novamind --cov-report=term --tb=line || true
+          # P1-2: the coverage source comes from the same P1-1 subset config
+          # used by ruff/mypy/annotations — no hidden second list, no new gate.
+          python scripts/novamind_coverage.py --config > "$RUNNER_TEMP/novamind-p11-coverage.ini"
+          cat "$RUNNER_TEMP/novamind-p11-coverage.ini"
+          pytest tests/novamind --cov-config="$RUNNER_TEMP/novamind-p11-coverage.ini" \
+            --cov --cov-report=term --tb=line || true
         env:
           ZAI_API_KEY_1: test
           GROQ_API_KEY_1: test
