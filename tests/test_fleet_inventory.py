@@ -45,6 +45,29 @@ def test_inventory_total_matches_plan() -> None:
     assert by_fw == EXPECTED_BY_FRAMEWORK
 
 
+def test_canonical_fleet_count_boundary_is_explicit() -> None:
+    """P0-3: 106 هوية، و91 مرشح تنفيذ — بلا حذف أسماء ولا تغيير توجيه."""
+    from src.fleet.inventory import NAME_ALIASES
+    from src.orchestrator.unified_registry import UNIFIED_TOTAL
+
+    info = summary(build_inventory())
+    assert info["total"] == EXPECTED_TOTAL
+    assert info["by_framework"] == EXPECTED_BY_FRAMEWORK
+    assert len(LEGACY_AGENTS) == info["by_framework"]["legacy"]
+
+    assert set(NAME_ALIASES) == EXPECTED_OVERLAP
+    assert set(NAME_ALIASES.values()) == {"core"}
+
+    candidates = info["by_framework"]["novamind"] + info["by_framework"]["core"] - len(NAME_ALIASES)
+    assert candidates == UNIFIED_TOTAL == 91
+    assert info["total"] - UNIFIED_TOTAL == len(NAME_ALIASES) + info["by_framework"]["legacy"] == 15
+
+    identity = {(r.framework, r.name) for r in build_inventory()}
+    for name in NAME_ALIASES:
+        assert ("core", name) in identity
+        assert ("novamind", name) in identity
+
+
 def test_inventory_is_deterministic_and_sorted() -> None:
     first, second = build_inventory(), build_inventory()
     assert first == second  # بلا عشوائية ولا ساعة — لقطة قابلة للمقارنة

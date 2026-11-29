@@ -6,6 +6,7 @@ All notable changes to this project. Newest first.
 
 - Isolated the legacy `hive.factory.llm_wrapper` as a test-only mock shim: removed the dead `_SENTINEL`/global-router path and made injected-router failures fail closed unless mock fallback is explicitly allowed.
 - Added `docs/P2_DEBT_TRIAGE.md` with a small, evidence-backed classification of marker and broad-exception debt; no broad behavior rewrite.
+- Documented the canonical fleet count `106` (`79` novamind + `20` core + `7` legacy) and its boundary with `91` execution candidates in `UnifiedRegistry` (`8` shared aliases resolved as core, `7` legacy agents excluded from execution routing); added a lightweight consistency test with no routing behavior change.
 
 ## v1.71.0 — 2026-11-28 — Runtime hardening, bounded dev flows, and evidence contracts
 
