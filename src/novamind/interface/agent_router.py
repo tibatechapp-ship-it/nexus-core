@@ -3,6 +3,7 @@
 2. LLM Router (Ollama -> GLM -> Groq pool)
 3. Fallback
 """
+
 from __future__ import annotations
 import asyncio
 import logging
@@ -142,23 +143,27 @@ async def _try_agents(text: str, context: Dict) -> Dict[str, Any]:
 
 
 async def _try_llm_router(text: str) -> Dict[str, Any]:
-    """Try the central LLM router."""
+    """Try the central LLM router through its canonical synchronous contract."""
     try:
         from novamind.core.llm_router import LLMRouter
+        from orchestrator.llm_adapter import invoke_router_text
     except Exception as e:
         return {"success": False, "error": f"import failed: {e}"}
 
     try:
         router = LLMRouter()
-        response = await router.generate(text)
-        if response:
-            provider = getattr(router, "last_provider", None) or "llm-router"
+        result = await asyncio.to_thread(
+            invoke_router_text,
+            router,
+            text,
+            role="fast",
+        )
+        if result.get("ok") and result.get("text"):
             return {
                 "success": True,
-                "text": str(response),
-                "provider": str(provider),
+                "text": str(result["text"]),
+                "provider": str(result.get("provider") or "llm-router"),
             }
+        return {"success": False, "error": str(result.get("error") or "router returned empty")}
     except Exception as e:
         return {"success": False, "error": str(e)}
-
-    return {"success": False, "error": "router returned empty"}

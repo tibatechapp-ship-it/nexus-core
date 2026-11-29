@@ -1,16 +1,19 @@
 """Agent Loop — ReAct pattern (Thought → Action → Observation)."""
+
 from __future__ import annotations
 import os
 import sys
 import json
 import time
+from types import SimpleNamespace
 from typing import Any
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, 'src'))
+sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from src.agent_loop.tools import build_default_registry
+from src.orchestrator.llm_adapter import invoke_router_text
 
 
 SYSTEM_PROMPT = """أنت وكيل ذكي يستخدم الأدوات لحل المهام.
@@ -29,6 +32,61 @@ SYSTEM_PROMPT = """أنت وكيل ذكي يستخدم الأدوات لحل ا�
 - لا تستخدم أكثر من أداة في كل خطوة."""
 
 
+def _render_messages(messages: list[dict[str, Any]]) -> str:
+    """Render the ReAct conversation as one canonical router prompt."""
+    parts: list[str] = []
+    for message in messages:
+        role = str(message.get("role", "user"))
+        content = message.get("content")
+        if content:
+            parts.append(f"{role}: {content}")
+        tool_calls = message.get("tool_calls")
+        if tool_calls:
+            parts.append(f"{role}_tool_calls: {json.dumps(tool_calls, ensure_ascii=False)}")
+    return "\n".join(parts)
+
+
+def _message_from_text(text: str) -> SimpleNamespace:
+    """Turn canonical router text into the message shape the ReAct loop uses."""
+    stripped = text.strip()
+    try:
+        payload = json.loads(stripped)
+    except (TypeError, ValueError):
+        return SimpleNamespace(content=text, tool_calls=None)
+
+    if isinstance(payload, dict):
+        content = payload.get("content") or payload.get("answer") or payload.get("text") or ""
+        raw_calls = payload.get("tool_calls")
+        if isinstance(raw_calls, list) and raw_calls:
+            calls: list[Any] = []
+            for index, raw in enumerate(raw_calls):
+                if not isinstance(raw, dict):
+                    continue
+                function = raw.get("function")
+                if not isinstance(function, dict):
+                    continue
+                name = function.get("name")
+                if not isinstance(name, str) or not name:
+                    continue
+                arguments = function.get("arguments")
+                if not isinstance(arguments, str):
+                    arguments = json.dumps(arguments or {}, ensure_ascii=False)
+                calls.append(
+                    SimpleNamespace(
+                        id=str(raw.get("id") or f"call-{index + 1}"),
+                        type="function",
+                        function=SimpleNamespace(name=name, arguments=arguments),
+                    )
+                )
+            if calls:
+                return SimpleNamespace(content=str(content), tool_calls=calls)
+        if not content:
+            content = json.dumps(payload, ensure_ascii=False)
+        return SimpleNamespace(content=str(content), tool_calls=None)
+
+    return SimpleNamespace(content=str(payload), tool_calls=None)
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -40,6 +98,7 @@ class AgentLoop:
         self.llm = llm
         if self.llm is None:
             from novamind.core.llm_router import get_router
+
             self.llm = get_router()
         self.registry = registry or build_default_registry()
         self.max_iterations = max_iterations
@@ -52,36 +111,32 @@ class AgentLoop:
         self.trace.append({"icon": icon, "text": str(text)})
 
     def _call_llm(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
-        """يستدعي LLM مع tools ويُرجع الرد."""
-        try:
-            # نحتاج استدعاء مباشر مع tools
-            from openai import OpenAI
-
-            # استخدم مزود Groq
-            provider = None
-            for p in self.llm.providers:
-                if p.name.startswith("groq") and p.enabled:
-                    provider = p
-                    break
-
-            if not provider:
-                return {"ok": False, "error": "لا يوجد مزود متاح"}
-
-            client = OpenAI(api_key=provider.api_key, base_url=provider.base_url)
-            model = provider.models.get("fast", "llama-3.1-8b-instant")
-
-            response = client.chat.completions.create(  # type: ignore[call-overload]
-                model=model,
-                messages=messages,
-                tools=self.registry.to_openai(),
-                tool_choice="auto",
-                temperature=0.3,
-                max_tokens=1000,
-            )
-            msg = response.choices[0].message
-            return {"ok": True, "message": msg}
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
+        """Call LLM through the canonical router contract (never a provider SDK)."""
+        tools = self.registry.to_openai()
+        instruction = (
+            "أجب بJSON فقط. إذا احتجت أداة، استخدم الشكل: "
+            '{"tool_calls":[{"id":"call-1","type":"function",'
+            '"function":{"name":"NAME","arguments":{...}}}]}. '
+            'وإذا لم تحتج أداة، استخدم الشكل: {"answer":"النص"}.'
+        )
+        prompt = "\n\n".join(
+            [
+                instruction,
+                "TOOLS:\n" + json.dumps(tools, ensure_ascii=False),
+                "CONVERSATION:\n" + _render_messages(messages),
+            ]
+        )
+        result = invoke_router_text(
+            self.llm,
+            prompt,
+            system=SYSTEM_PROMPT,
+            role="fast",
+            temperature=0.3,
+            max_tokens=1000,
+        )
+        if not result.get("ok"):
+            return {"ok": False, "error": result.get("error") or "router failed"}
+        return {"ok": True, "message": _message_from_text(result["text"])}
 
     def run(self, user_input: str) -> dict[str, Any]:
         """يشغّل الحلقة الكاملة."""
@@ -158,11 +213,13 @@ class AgentLoop:
                 self._log("📊", f"({elapsed:.2f}ث) {preview}")
 
                 # أضف النتيجة
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": observation,
-                })
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": observation,
+                    }
+                )
 
         # تجاوز الحد
         self._log("⚠️", f"تجاوز {self.max_iterations} جولات")
