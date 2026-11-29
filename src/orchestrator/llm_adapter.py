@@ -24,41 +24,134 @@ temperature=, ...)`` works. ``json_mode`` is accepted and ignored when the
 underlying router does not support it. A router that DOES accept ``json_mode``
 (e.g. a provider-native client) is honoured with a single retry.
 """
+
 from __future__ import annotations
 
+import inspect
 from typing import Any
+
+
+def invoke_router_text(
+    router: Any,
+    prompt: str,
+    *,
+    system: str = "",
+    role: str = "fast",
+    temperature: float = 0.2,
+    max_tokens: int | None = None,
+    provider: str | None = None,
+    allow_fallback: bool = True,
+) -> dict[str, Any]:
+    """Call the canonical router synchronously and normalise its reply.
+
+    The project contract is ``LLMRouter.generate(prompt, system=, role=,
+    temperature=, max_tokens=, provider=, allow_fallback=) -> dict``. Callers
+    must not reach for provider SDKs directly. Fail closed for missing routers,
+    failed results, empty text, and unexpected awaitables.
+    """
+    if router is None or not callable(getattr(router, "generate", None)):
+        return {"ok": False, "text": "", "provider": "", "error": "router unavailable"}
+
+    try:
+        result = router.generate(
+            prompt,
+            system=system,
+            role=role,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            provider=provider,
+            allow_fallback=allow_fallback,
+        )
+        if inspect.isawaitable(result):
+            return {
+                "ok": False,
+                "text": "",
+                "provider": "",
+                "error": "router.generate returned an awaitable; use the async bridge",
+            }
+        if isinstance(result, dict):
+            if result.get("ok") is False:
+                return {
+                    "ok": False,
+                    "text": "",
+                    "provider": str(result.get("provider") or ""),
+                    "error": str(result.get("error") or "router reported failure"),
+                }
+            text = result.get("text")
+            used_provider = result.get("provider")
+        else:
+            text = result
+            used_provider = None
+        if text is None:
+            text = ""
+        if not isinstance(text, str):
+            text = str(text)
+        if "coroutine object" in text:
+            return {
+                "ok": False,
+                "text": "",
+                "provider": "",
+                "error": "unresolved coroutine result refused",
+            }
+        if not text.strip():
+            return {
+                "ok": False,
+                "text": "",
+                "provider": str(used_provider or ""),
+                "error": "empty router response (fail-closed)",
+            }
+        return {
+            "ok": True,
+            "text": text,
+            "provider": str(used_provider or ""),
+            "error": "",
+        }
+    except Exception as exc:  # fail closed — never leak provider errors as answers
+        return {"ok": False, "text": "", "provider": "", "error": str(exc)}
+
+
+def _accepts_json_mode(generate: Any) -> bool:
+    """Return True only when *generate* explicitly declares ``json_mode``."""
+    try:
+        params = inspect.signature(generate).parameters
+    except (TypeError, ValueError):
+        return False
+    return "json_mode" in params
 
 
 class RouterLLMAdapter:
     """Wrap a project router so ``jury.judge(llm=...)`` can consume it."""
 
-    def __init__(self, router: Any, *, role: str = "fast",
-                 system: str = "") -> None:
+    def __init__(self, router: Any, *, role: str = "fast", system: str = "") -> None:
         self.router = router
         self.role = role
         self.system = system
+        self._json_mode_supported = bool(
+            router is not None and _accepts_json_mode(getattr(router, "generate", None))
+        )
 
-    def generate(self, prompt: str, *, json_mode: bool = False,
-                 temperature: float = 0.2, **kwargs: Any) -> str:
+    def generate(
+        self, prompt: str, *, json_mode: bool = False, temperature: float = 0.2, **kwargs: Any
+    ) -> str:
         """Return the router's answer as a raw string (jury contract).
 
-        Tries ``json_mode`` first (native routers); on ``TypeError`` — the
-        project router has no such kwarg — retries without it. Returns ``""``
-        on any error so the jury fails closed instead of crashing.
+        ``json_mode`` is only forwarded when the router explicitly accepts it,
+        so a canonical router is never called with an unsupported kwarg. A
+        genuine provider-side ``TypeError`` still falls back once. Errors and
+        failed results become ``""`` so the jury fails closed.
         """
-        if self.router is None or not hasattr(self.router, "generate"):
+        if self.router is None or not callable(getattr(self.router, "generate", None)):
             return ""
         call = dict(kwargs)
         call.setdefault("system", self.system)
         call.setdefault("role", self.role)
         call["temperature"] = temperature
         try:
-            if json_mode:
+            if json_mode and self._json_mode_supported:
                 try:
-                    return _as_text(self.router.generate(prompt, json_mode=True,
-                                                         **call))
+                    return _as_text(self.router.generate(prompt, json_mode=True, **call))
                 except TypeError:
-                    pass  # router has no json_mode — fall through
+                    pass  # provider rejected json_mode — retry canonically
             return _as_text(self.router.generate(prompt, **call))
         except Exception:
             return ""
@@ -69,34 +162,31 @@ def _as_text(result: Any) -> str:
     if result is None:
         return ""
     if isinstance(result, str):
-        return result
-    if isinstance(result, dict):
+        text = result
+    elif isinstance(result, dict):
         if result.get("ok") is False:
             return ""
-        text = result.get("text")
-        if text is None:
-            text = result.get("content") or result.get("message") or ""
-        return str(text)
-    return str(result)
+        raw_text = result.get("text")
+        if raw_text is None:
+            raw_text = result.get("content") or result.get("message") or ""
+        text = "" if raw_text is None else str(raw_text)
+    else:
+        text = str(result)
+    if "coroutine object" in text:
+        return ""
+    return text
 
 
 def adapt_llm(llm: Any, *, role: str = "fast", system: str = "") -> Any:
-    """Return ``llm`` unchanged if it already matches the jury contract.
+    """Return ``llm`` unchanged only when its signature matches the jury contract.
 
-    A caller-supplied test double with ``generate(prompt, json_mode=...)``
-    returning a string is left alone (so existing tests keep working); anything
-    else (dict-returning router, ``None``) is wrapped.
+    A caller-supplied double that explicitly accepts ``json_mode`` is left
+    alone. Everything else is wrapped; no probe call is made, so adapting never
+    triggers a real provider request or silently rewards a raising object.
     """
     if llm is None:
         return None
     gen = getattr(llm, "generate", None)
-    if gen is None:
+    if not callable(gen) or not _accepts_json_mode(gen):
         return RouterLLMAdapter(llm, role=role, system=system)
-    try:
-        probe = gen("", json_mode=True, temperature=0.0)
-    except TypeError:
-        return RouterLLMAdapter(llm, role=role, system=system)
-    except Exception:
-        return llm  # contract-correct object that merely raised on a probe
-    return llm if isinstance(probe, str) else RouterLLMAdapter(
-        llm, role=role, system=system)
+    return llm

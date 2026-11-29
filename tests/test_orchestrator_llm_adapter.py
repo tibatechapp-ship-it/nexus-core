@@ -5,11 +5,12 @@ The orchestrator hands ``llm`` to ``jury.judge``; the jury calls
 STRING. The project router returns a dict and has no ``json_mode`` — these
 tests pin the seam that makes the jury work with the real router.
 """
+
 from __future__ import annotations
 
 from typing import Any
 
-from src.orchestrator.llm_adapter import RouterLLMAdapter, adapt_llm
+from src.orchestrator.llm_adapter import RouterLLMAdapter, adapt_llm, invoke_router_text
 
 
 class _DictRouter:
@@ -20,19 +21,24 @@ class _DictRouter:
         self.ok = ok
         self.calls: list[dict[str, Any]] = []
 
-    def generate(self, prompt: str, system: str = "", role: str = "fast",
-                 temperature: float = 0.2, **kwargs: Any) -> dict[str, Any]:
-        self.calls.append({"prompt": prompt, "system": system, "role": role,
-                           "temperature": temperature})
-        return {"ok": self.ok, "text": self.text, "provider": "fake",
-                "elapsed": 0.0}
+    def generate(
+        self,
+        prompt: str,
+        system: str = "",
+        role: str = "fast",
+        temperature: float = 0.2,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        self.calls.append(
+            {"prompt": prompt, "system": system, "role": role, "temperature": temperature}
+        )
+        return {"ok": self.ok, "text": self.text, "provider": "fake", "elapsed": 0.0}
 
 
 class _JsonModeRouter:
     """A provider-native router that DOES accept ``json_mode`` and returns str."""
 
-    def generate(self, prompt: str, json_mode: bool = False,
-                 **kwargs: Any) -> str:
+    def generate(self, prompt: str, json_mode: bool = False, **kwargs: Any) -> str:
         return '{"approved": false}' if json_mode else "plain"
 
 
@@ -42,6 +48,7 @@ class _BoomRouter:
 
 
 # ── RouterLLMAdapter ────────────────────────────────────────────────────────
+
 
 def test_adapter_returns_text_from_dict_router() -> None:
     r = _DictRouter('{"approved": true}')
@@ -57,8 +64,9 @@ def test_adapter_ignores_json_mode_when_router_lacks_it() -> None:
 
 
 def test_adapter_honours_native_json_mode_router() -> None:
-    assert RouterLLMAdapter(_JsonModeRouter()).generate(
-        "p", json_mode=True) == '{"approved": false}'
+    assert (
+        RouterLLMAdapter(_JsonModeRouter()).generate("p", json_mode=True) == '{"approved": false}'
+    )
 
 
 def test_adapter_returns_empty_on_failure() -> None:
@@ -117,23 +125,22 @@ def test_adapter_falls_through_when_json_mode_raises_type_error() -> None:
     First call (json_mode=True) raises TypeError → the adapter retries without
     the kwarg and returns the honest result.
     """
+
     class _PickyRouter:
-        def generate(self, prompt: str, json_mode: bool = False,
-                     **kwargs: Any) -> str:
+        def generate(self, prompt: str, json_mode: bool = False, **kwargs: Any) -> str:
             if json_mode:
                 raise TypeError("unexpected keyword argument 'json_mode'")
             return "second try"
 
-    assert RouterLLMAdapter(_PickyRouter()).generate(
-        "p", json_mode=True) == "second try"
+    assert RouterLLMAdapter(_PickyRouter()).generate("p", json_mode=True) == "second try"
 
 
 # ── adapt_llm (preserve a contract-correct object, wrap the rest) ───────────
 
+
 def test_adapt_llm_keeps_contract_correct_double() -> None:
     class _Double:
-        def generate(self, p: str, json_mode: bool = True,
-                     temperature: float = 0.0) -> str:
+        def generate(self, p: str, json_mode: bool = True, temperature: float = 0.0) -> str:
             return '{"approved": true}'
 
     d = _Double()
@@ -147,6 +154,7 @@ def test_adapt_llm_wraps_dict_router() -> None:
 
 def test_adapt_llm_wraps_router_that_rejects_json_mode_probe() -> None:
     """A positional-only router: the ``json_mode`` probe raises TypeError → wrap."""
+
     class _NoKwargsRouter:
         def __init__(self) -> None:
             self.seen: list[str] = []
@@ -167,11 +175,11 @@ def test_adapt_llm_none_stays_none() -> None:
     assert adapt_llm(None) is None
 
 
-def test_adapt_llm_keeps_generate_that_raises_on_probe() -> None:
-    """A contract-shaped object that merely raised on the empty probe is kept."""
+def test_adapt_llm_keeps_explicit_json_mode_without_probing() -> None:
+    """Signature-shaped jury doubles are kept; adaptation makes no probe call."""
+
     class _RaisesOnProbe:
-        def generate(self, prompt: str, json_mode: bool = False,
-                     temperature: float = 0.2) -> str:
+        def generate(self, prompt: str, json_mode: bool = False, temperature: float = 0.2) -> str:
             if prompt == "":
                 raise ValueError("empty prompt")
             return "ok"
@@ -190,3 +198,61 @@ def test_adapted_router_feeds_the_jury() -> None:
     assert v is not None
     assert v.approved is True
     assert v.members_approved == 2
+
+
+# ── canonical invoke seam (AgentLoop / AgentRouter / jury) ────────────────────
+
+
+def test_invoke_router_text_normalises_canonical_contract() -> None:
+    router = _DictRouter("نص صالح")
+
+    out = invoke_router_text(
+        router,
+        "prompt",
+        system="sys",
+        role="smart",
+        temperature=0.4,
+        max_tokens=32,
+        provider="fake",
+        allow_fallback=False,
+    )
+
+    assert out == {
+        "ok": True,
+        "text": "نص صالح",
+        "provider": "fake",
+        "error": "",
+    }
+    assert router.calls[0]["system"] == "sys"
+    assert router.calls[0]["role"] == "smart"
+    assert router.calls[0]["temperature"] == 0.4
+
+
+def test_invoke_router_text_fails_closed_for_failed_or_empty_results() -> None:
+    assert invoke_router_text(_DictRouter("ignored", ok=False), "p")["ok"] is False
+    assert invoke_router_text(_DictRouter(""), "p")["error"].startswith("empty router response")
+    assert invoke_router_text(object(), "p")["error"] == "router unavailable"
+
+
+def test_invoke_router_text_refuses_unresolved_coroutine_repr() -> None:
+    class _CoroutineRouter:
+        def generate(self, prompt: str, **kwargs: Any) -> dict[str, Any]:
+            return {"ok": True, "text": "<coroutine object at 0xdead>"}
+
+    out = invoke_router_text(_CoroutineRouter(), "p")
+    assert out["ok"] is False and "coroutine" in out["error"]
+
+
+def test_adapt_llm_does_not_call_generate_during_wrapping() -> None:
+    class _CountingRouter:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate(self, prompt: str, **kwargs: Any) -> dict[str, Any]:
+            self.calls += 1
+            return {"ok": True, "text": "x"}
+
+    router = _CountingRouter()
+    wrapped = adapt_llm(router)
+    assert isinstance(wrapped, RouterLLMAdapter)
+    assert router.calls == 0

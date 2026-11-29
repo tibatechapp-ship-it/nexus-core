@@ -147,9 +147,22 @@ def test_loop_verbose_logging() -> None:
     assert r["ok"] is True and len(r["trace"]) >= 2
 
 
-def test_call_llm_no_enabled_groq_provider() -> None:
+class _RouterLLM:
+    """Minimal canonical router double: sync generate -> dict."""
+
+    def __init__(self, result: dict[str, Any]) -> None:
+        self.result = result
+        self.calls: list[dict[str, Any]] = []
+
+    def generate(self, prompt: str, **kwargs: Any) -> dict[str, Any]:
+        self.calls.append({"prompt": prompt, **kwargs})
+        return self.result
+
+
+def test_call_llm_without_router_fails_closed() -> None:
     loop = AgentLoop(llm=_FakeLLM(providers=[]), registry=build_default_registry(), verbose=False)
-    assert loop._call_llm([{"role": "user", "content": "x"}])["ok"] is False
+    out = loop._call_llm([{"role": "user", "content": "x"}])
+    assert out["ok"] is False and "router unavailable" in out["error"]
 
 
 def test_agent_loop_defaults_to_real_router() -> None:
@@ -158,71 +171,47 @@ def test_agent_loop_defaults_to_real_router() -> None:
     assert loop.max_iterations == 8 and loop.verbose is False
 
 
-def test_call_llm_success_with_fake_client(monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("openai")  # the client factory is patched on the real module
-
-    class _Groq:
-        name = "groq_01"
-        enabled = True
-        api_key = "k"
-        base_url = "http://localhost:1"
-        models = {"fast": "m"}
-
-    class _Other:  # non-groq first → exercises the loop continue branch
-        name = "zai_01"
-        enabled = True
-        api_key = "k"
-        base_url = "http://localhost:2"
-        models = {}
-
-    loop = AgentLoop(
-        llm=_FakeLLM(providers=[_Other(), _Groq()]),
-        registry=build_default_registry(),
-        verbose=False,
+def test_call_llm_uses_canonical_router_contract() -> None:
+    router = _RouterLLM(
+        {
+            "ok": True,
+            "text": json.dumps(
+                {
+                    "tool_calls": [
+                        {
+                            "id": "call-1",
+                            "type": "function",
+                            "function": {"name": "get_time", "arguments": {}},
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+            "provider": "contract",
+        }
     )
-
-    seen: dict[str, Any] = {}
-
-    class _Completions:
-        def create(self, **kw: Any) -> Any:
-            seen.update(kw)
-            return SimpleNamespace(
-                choices=[
-                    SimpleNamespace(message=SimpleNamespace(content="ok-from-llm", tool_calls=None))
-                ]
-            )
-
-    class _Client:
-        chat = SimpleNamespace(completions=_Completions())
-
-    monkeypatch.setattr("openai.OpenAI", lambda **kw: _Client())
+    loop = AgentLoop(llm=router, registry=build_default_registry(), verbose=False)
     out = loop._call_llm([{"role": "user", "content": "x"}])
-    assert out["ok"] is True and out["message"].content == "ok-from-llm"
-    assert seen["model"] == "m" and isinstance(seen["tools"], list) and seen["tools"]
+
+    assert out["ok"] is True and out["message"].tool_calls[0].function.name == "get_time"
+    call = router.calls[0]
+    assert call["system"] == SYSTEM_PROMPT and call["role"] == "fast"
+    assert call["temperature"] == pytest.approx(0.3) and call["max_tokens"] == 1000
+    assert "TOOLS:" in call["prompt"] and "CONVERSATION:" in call["prompt"]
 
 
-def test_call_llm_provider_selection_and_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("openai")
-
-    class _P:
-        name = "groq_01"
-        enabled = True
-        api_key = "k"
-        base_url = "http://localhost:1"
-        models = {"fast": "m"}
-
-    loop = AgentLoop(
-        llm=_FakeLLM(providers=[_P()]), registry=build_default_registry(), verbose=False
-    )
-
-    # make the OpenAI client construction fail → covered except branch
-    class _FakeOpenAI:
-        def __init__(self, **kw: Any) -> None:
-            raise RuntimeError("no network")
-
-    monkeypatch.setattr("openai.OpenAI", _FakeOpenAI, raising=False)
+def test_call_llm_plain_text_becomes_answer() -> None:
+    router = _RouterLLM({"ok": True, "text": "إجابة مباشرة", "provider": "contract"})
+    loop = AgentLoop(llm=router, registry=build_default_registry(), verbose=False)
     out = loop._call_llm([{"role": "user", "content": "x"}])
-    assert out["ok"] is False and "no network" in out["error"]
+    assert out["ok"] is True and out["message"].content == "إجابة مباشرة"
+
+
+def test_call_llm_router_failure_is_fail_closed() -> None:
+    router = _RouterLLM({"ok": False, "text": "ignored", "error": "provider exploded"})
+    loop = AgentLoop(llm=router, registry=build_default_registry(), verbose=False)
+    out = loop._call_llm([{"role": "user", "content": "x"}])
+    assert out["ok"] is False and "provider exploded" in out["error"]
 
 
 # ───────────────────────────── tools ─────────────────────────────
