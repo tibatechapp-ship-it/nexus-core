@@ -13,6 +13,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from src.agent_loop.tools import build_default_registry
+from src.core.execution_limits import load_limits
 from src.orchestrator.llm_adapter import invoke_router_text
 
 
@@ -92,7 +93,7 @@ class AgentLoop:
         self,
         llm: Any = None,
         registry: Any = None,
-        max_iterations: int = 8,
+        max_iterations: int | None = None,
         verbose: bool = True,
     ) -> None:
         self.llm = llm
@@ -101,7 +102,10 @@ class AgentLoop:
 
             self.llm = get_router()
         self.registry = registry or build_default_registry()
-        self.max_iterations = max_iterations
+        self.max_iterations = (
+            max_iterations if max_iterations is not None
+            else load_limits().agent_max_iterations
+        )
         self.verbose = verbose
         self.trace: list[dict[str, Any]] = []
 

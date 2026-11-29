@@ -50,13 +50,15 @@ import time
 from pathlib import Path
 from typing import Any
 
+from src.core.execution_limits import PROBE_TIMEOUT_S
+
 __all__ = ["probe_agent", "PROBE_TIMEOUT_S", "BLOCKING_MAIN_FUNCTIONS", "PROBE_MODE"]
 
 #: علم النمط المعلن — كل زمن يصدر من هذا القياس هو بطيء زائف (بلا شبكة).
 PROBE_MODE = "fake-clock"
 
-#: المهلة القصوى لكل محاولة (بناء أو استدعاء) بالثواني.
-PROBE_TIMEOUT_S = 10.0
+#: المهلة القصوى لكل محاولة (بناء أو استدعاء) بالثواني — مثبّتة في المرجع الموحّد.
+#: تُستورد من ``src.core.execution_limits`` ولا تتأثر بمتغيرات البيئة.
 
 #: دوال رئيسية مانعة بالتصميم (حلقات لا نهائية) — تُقاس بالبناء وحده.
 BLOCKING_MAIN_FUNCTIONS = frozenset({"run_forever"})

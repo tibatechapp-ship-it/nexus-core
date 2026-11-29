@@ -10,6 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'src'))
 
+from src.core.execution_limits import load_limits
 from src.orchestrator.execution_facade import (
     EXECUTE_AGENT_PERMISSION,
     ExecutionDenied,
@@ -185,6 +186,13 @@ class Supervisor:
                     "elapsed": round(time.time() - start, 3)}
 
 
+    @staticmethod
+    def _parallel_limits() -> tuple[int, float]:
+        """Bounded worker count and per-agent wait from the unified reference."""
+
+        limits = load_limits()
+        return limits.agent_max_workers, limits.agent_call_timeout_s
+
     def execute(self, prompt: str, force_strategy: str | None = None) -> dict:
         """ينفذ المهمة."""
         decision = self.router.decide(prompt)
@@ -233,19 +241,34 @@ class Supervisor:
         elif decision.strategy == "parallel":
             if self.verbose:
                 print(f"⚡ تنفيذ متوازي ({len(decision.agents)} وكلاء)\n")
-            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            workers, call_timeout = self._parallel_limits()
+            ex = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+            try:
                 futures = {ex.submit(self._run_single, a, working_prompt): a
                            for a in decision.agents}
-                for future in concurrent.futures.as_completed(futures):
+                done, pending = concurrent.futures.wait(
+                    futures, timeout=call_timeout
+                )
+                for future in done:
                     a = futures[future]
                     try:
-                        r = future.result(timeout=60)
+                        r = future.result()
                         results.append(r)
                         if self.verbose:
                             s = "✅" if r.get("ok") else "❌"
                             print(f"  {s} {a} ({r.get('elapsed', 0)}ث)")
                     except Exception as e:
                         results.append({"ok": False, "agent": a, "error": str(e)})
+                for future in pending:
+                    a = futures[future]
+                    future.cancel()
+                    results.append({
+                        "ok": False,
+                        "agent": a,
+                        "error": f"تنفيذ تجاوز المهلة ({call_timeout:g}ث)",
+                    })
+            finally:
+                ex.shutdown(wait=False, cancel_futures=True)
 
         elif decision.strategy == "council":
             if self.verbose:
