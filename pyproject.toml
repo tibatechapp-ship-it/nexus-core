@@ -98,8 +98,9 @@ novamind = [
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-# Scope: include framework + workbench layers in gates. Exclude only novamind
-# layer and legacy root scripts/docs/legacy (kept separate).
+# Scope: include framework + workbench layers in gates. The broad novamind
+# layer stays excluded; P1-1 promotes only [tool.nexus.novamind_quality_gate].files
+# through a dedicated CI step. No existing gate is weakened.
 extend-exclude = [
     ".git",
     "__pycache__",
@@ -148,14 +149,24 @@ check_untyped_defs = true
 pretty = false
 # Scope = the whole gated surface: framework + workbench layers
 # (src/{council,web,nexus,orchestrator,agent_loop}) + the workbench files that
-# live inside src/memory. Only the novamind layer keeps its own typing legacy
-# (verified by its own suite). Mirrors ruff, check_annotations.py and coverage.
+# live inside src/memory. The broad novamind layer keeps its own typing legacy.
+# P1-1 adds only [tool.nexus.novamind_quality_gate].files via a dedicated step.
 # The frozen legacy package (v1.53.0 root consolidation) keeps its own typing
 # legacy — re-gated progressively per docs/V2_ROADMAP.md (م3).
 exclude = [
     "src/novamind",
     "src/nova",  # legacy (from novamind migration) — kept for reference
     "src/legacy_root",
+]
+
+# ─── P1-1 novamind gradual quality gate ─────────────────────────────────────
+# Explicit bounded subset promoted to ruff/mypy/annotations in a dedicated CI
+# step. Keep it short; add files only after they pass all three gates.
+[tool.nexus.novamind_quality_gate]
+files = [
+    "src/novamind/paths.py",
+    "src/novamind/security/masking.py",
+    "src/novamind/observability/context.py",
 ]
 
 # ─── pytest ─────────────────────────────────────────────────────────────────

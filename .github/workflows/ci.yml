@@ -58,6 +58,17 @@ jobs:
       - name: Type-hint coverage (every function annotated)
         run: python scripts/check_annotations.py
 
+      # P1-1: promote a bounded, explicit novamind subset to the same gates.
+      # The list lives in pyproject.toml so script and CI cannot drift; the
+      # broad novamind layer and legacy_root remain outside the main gates.
+      - name: NovaMind P1-1 bounded subset gates
+        run: |
+          mapfile -t NOVAMIND_SUBSET < <(python -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["tool"]["nexus"]["novamind_quality_gate"]["files"]))')
+          test "${#NOVAMIND_SUBSET[@]}" -gt 0
+          ruff check --output-format=github "${NOVAMIND_SUBSET[@]}"
+          mypy "${NOVAMIND_SUBSET[@]}"
+          python scripts/check_annotations.py "${NOVAMIND_SUBSET[@]}"
+
       - name: Version consistency (pyproject == src == openapi == tag)
         run: python scripts/check_version_sync.py
 
