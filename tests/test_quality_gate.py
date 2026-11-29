@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
+from scripts.check_annotations import check_file, expand, novamind_subset
 from src.quality_gate.runner import _log_path, default_gates, run_gate
 
 PY = sys.executable
 REPO = Path(__file__).resolve().parent.parent
+P1_1_SUBSET: tuple[str, ...] = (
+    "src/novamind/paths.py",
+    "src/novamind/security/masking.py",
+    "src/novamind/observability/context.py",
+)
 
 
 def _gate_log(tmp_path: Path) -> Path:
@@ -88,3 +95,38 @@ def test_trace_event_fired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     run_gate(tmp_path, gates=[[PY, "-c", "pass"]])
     event = json.loads(trace.read_text().splitlines()[-1])
     assert event["agent"] == "quality-gate" and event["outcome"] == "ok"
+
+
+def test_p11_subset_is_bounded() -> None:
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    configured = tuple(data["tool"]["nexus"]["novamind_quality_gate"]["files"])
+    assert configured == P1_1_SUBSET
+    assert novamind_subset() == tuple(REPO / rel for rel in P1_1_SUBSET)
+    for rel in P1_1_SUBSET:
+        assert (REPO / rel).is_file()
+
+
+def test_p11_subset_is_in_default_annotation_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(REPO)
+    files = {path.resolve() for path in expand([Path("src")])}
+    for rel in P1_1_SUBSET:
+        assert (REPO / rel).resolve() in files
+
+
+def test_p11_subset_files_are_fully_annotated() -> None:
+    for rel in P1_1_SUBSET:
+        assert check_file(REPO / rel) == []
+
+
+def test_p11_ci_step_wires_the_configured_subset() -> None:
+    text = (REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "NovaMind P1-1 bounded subset gates" in text
+    assert "novamind_quality_gate" in text
+
+
+def test_p11_preserves_existing_broad_excludes() -> None:
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "src/novamind" in data["tool"]["mypy"]["exclude"]
+    assert "src/novamind" in data["tool"]["ruff"]["extend-exclude"]

@@ -7,21 +7,25 @@ Usage:
     python scripts/check_annotations.py [path ...]
 
 Each argument may be a file or a directory; directories are searched
-recursively for ``*.py`` files. With no arguments the whole ``src/`` package is checked
-(the frozen ``src/legacy_root`` and ``src/novamind`` layers are skipped).
+recursively for ``*.py`` files. With no arguments the whole ``src/`` package is checked,
+plus the bounded novamind subset declared in pyproject.toml (P1-1); the rest of
+``src/novamind`` and ``src/legacy_root`` are skipped.
 """
 
 from __future__ import annotations
 
 import ast
 import sys
+import tomllib
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+PYPROJECT = ROOT / "pyproject.toml"
 DEFAULT_FILES: tuple[str, ...] = ("src",)
 SKIP_ARGS: frozenset[str] = frozenset({"self", "cls"})
 # Scope: the whole gated surface (framework + workbench layers under src/).
-# Only the novamind layer keeps its own typing legacy — mirrors the ruff /
-# mypy / coverage scope so every gate covers the same files.
+# The broad novamind layer keeps its own typing legacy; P1-1 promotes only the
+# explicit subset from pyproject.toml. legacy_root stays frozen.
 SKIP_DIR_NAMES: frozenset[str] = frozenset({"novamind", "legacy_root"})
 
 
@@ -56,6 +60,18 @@ def check_file(path: Path) -> list[str]:
     return problems
 
 
+def novamind_subset() -> tuple[Path, ...]:
+    """Return the bounded P1-1 novamind files promoted from pyproject.toml."""
+    data = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    names: list[str] = (
+        data.get("tool", {})
+        .get("nexus", {})
+        .get("novamind_quality_gate", {})
+        .get("files", [])
+    )
+    return tuple(ROOT / name for name in names)
+
+
 def expand(paths: list[Path]) -> list[Path]:
     """Expand directories into their ``*.py`` files (recursively)."""
     files: list[Path] = []
@@ -70,6 +86,10 @@ def expand(paths: list[Path]) -> list[Path]:
             )
         else:
             files.append(path)
+    if Path("src") in paths:
+        for promoted in novamind_subset():
+            if promoted not in files:
+                files.append(promoted)
     return files
 
 

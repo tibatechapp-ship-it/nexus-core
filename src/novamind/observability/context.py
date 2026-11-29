@@ -14,7 +14,7 @@ from typing import Any, Optional
 _trace_id: ContextVar[Optional[str]] = ContextVar("trace_id", default=None)
 _span_id: ContextVar[Optional[str]] = ContextVar("span_id", default=None)
 _parent_span_id: ContextVar[Optional[str]] = ContextVar("parent_span_id", default=None)
-_attributes: ContextVar[dict] = ContextVar("attributes", default=None)
+_attributes: ContextVar[Optional[dict[str, Any]]] = ContextVar("attributes", default=None)
 _task: ContextVar[Optional[str]] = ContextVar("task", default=None)
 _user: ContextVar[Optional[str]] = ContextVar("user", default=None)
 
@@ -28,7 +28,7 @@ class TraceContext:
     parent_span_id: Optional[str] = None
     task: Optional[str] = None
     user: Optional[str] = None
-    attributes: dict = field(default_factory=dict)
+    attributes: dict[str, Any] = field(default_factory=dict)
 
 
 # ═══ Getters ═══
@@ -44,7 +44,7 @@ def current_parent_span_id() -> Optional[str]:
     return _parent_span_id.get()
 
 
-def current_attributes() -> dict:
+def current_attributes() -> dict[str, Any]:
     return _attributes.get() or {}
 
 
