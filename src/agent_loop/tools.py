@@ -249,13 +249,28 @@ def build_default_registry(
                 return "محظور: موافقة صريحة مطلوبة لتشغيل وكيل"
             try:
                 from nova.registry import REGISTRY
+                from src.orchestrator.execution_facade import ExecutionDenied, invoke_agent
 
-                ag = REGISTRY.load_agent(agent)
-                methods = ["build", "run", "execute", "analyze", "fix", "review", "generate"]
-                m = next((x for x in methods if hasattr(ag, x)), None)
-                if not m:
-                    return f"الوكيل {agent} لا يملك طريقة"
-                return str(getattr(ag, m)(prompt))[:800]
+                target = str(agent)
+                text = str(prompt)
+
+                def _call(loaded: Any, p: str) -> Any:
+                    methods = ["build", "run", "execute", "analyze", "fix", "review", "generate"]
+                    method = next((x for x in methods if hasattr(loaded, x)), None)
+                    if not method:
+                        return f"الوكيل {target} لا يملك طريقة"
+                    return str(getattr(loaded, method)(p))[:800]
+
+                return invoke_agent(
+                    target,
+                    prompt=text,
+                    invoker=_call,
+                    loader=REGISTRY.load_agent,
+                )
+            except ExecutionDenied as e:
+                if e.code == "load_failed":
+                    return f"خطأ: {e}"
+                return f"محظور: {e}"
             except Exception as e:
                 return f"خطأ: {e}"
 

@@ -79,10 +79,19 @@ class LoopRAGBridge:
         last_result: Dict = {}
         final_status = "max_iterations"
 
-        # تحميل الوكيل
+        # تحميل الوكيل عبر نقطة العبور الموحدة (تفويض قبل الاستيراد)
         from nova.registry import REGISTRY
+        from src.orchestrator.execution_facade import ExecutionDenied, load_agent
+
         try:
-            agent = REGISTRY.load_agent(agent_name)
+            agent = load_agent(agent_name, loader=REGISTRY.load_agent)
+        except ExecutionDenied as e:
+            return {
+                "status": "error",
+                "error": f"فشل تحميل الوكيل {agent_name}: {e}",
+                "iterations": 0,
+                "history": [],
+            }
         except Exception as e:
             return {
                 "status": "error",

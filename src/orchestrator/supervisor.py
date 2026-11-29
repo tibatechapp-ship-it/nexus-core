@@ -10,6 +10,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'src'))
 
+from src.orchestrator.execution_facade import (
+    EXECUTE_AGENT_PERMISSION,
+    ExecutionDenied,
+    invoke_agent,
+)
 from src.orchestrator.smart_router import SmartRouter
 
 
@@ -27,10 +32,19 @@ class Supervisor:
         "detect", "inspect", "lint", "verify",
     ]
 
-    def __init__(self, use_rag: bool = True, verbose: bool = True) -> None:
+    def __init__(
+        self,
+        use_rag: bool = True,
+        verbose: bool = True,
+        *,
+        allowlist: Any = None,
+        execution_permission: str = EXECUTE_AGENT_PERMISSION,
+    ) -> None:
         self.router = SmartRouter()
         self.use_rag = use_rag
         self.verbose = verbose
+        self._allowlist = allowlist
+        self._execution_permission = execution_permission
         self._rag: Any = None
         self._registry: Any = None
 
@@ -57,7 +71,7 @@ class Supervisor:
         return None
 
     def _run_single(self, agent_name: str, prompt: str) -> dict:
-        """يشغّل وكيلاً واحداً (يدعم sync + async) مع cache."""
+        """يشغّل وكيلاً واحداً عبر نقطة العبور الموحدة (sync + async) مع cache."""
         import asyncio
         import inspect
 
@@ -72,93 +86,104 @@ class Supervisor:
             pass
 
         start = time.time()
-        try:
-            agent = self._get_registry().load_agent(agent_name)
-        except Exception as e:
-            return {"ok": False, "agent": agent_name, "error": f"تحميل: {e}",
-                    "elapsed": 0.0}
 
-        method = self._detect_method(agent)
-        if not method:
-            available = [m for m in dir(agent)
-                        if not m.startswith("_") and callable(getattr(agent, m, None))]
-            return {"ok": False, "agent": agent_name,
-                    "error": f"لا طريقة. المتاح: {available[:5]}", "elapsed": 0.0}
+        def _invoke(agent: Any, p: str) -> dict:
+            method = self._detect_method(agent)
+            if not method:
+                available = [m for m in dir(agent)
+                             if not m.startswith("_") and callable(getattr(agent, m, None))]
+                return {"ok": False, "agent": agent_name,
+                        "error": f"لا طريقة. المتاح: {available[:5]}", "elapsed": 0.0}
 
-        fn = getattr(agent, method)
-        result = None
-        last_error = None
+            fn = getattr(agent, method)
+            result = None
+            last_error = None
 
-        # ═══ dict غني بكل المفاتيح المحتملة ═══
-        rich_dict = {
-            "action": "plan",
-            "params": {
-                "request": prompt,
-                "content": prompt,
-                "input": prompt,
-                "task": prompt,
-                "prompt": prompt,
-            },
-            "task": prompt,
-            "prompt": prompt,
-            "input": prompt,
-            "request": prompt,
-            "content": prompt,
-        }
+            # ═══ dict غني بكل المفاتيح المحتملة ═══
+            rich_dict = {
+                "action": "plan",
+                "params": {
+                    "request": p,
+                    "content": p,
+                    "input": p,
+                    "task": p,
+                    "prompt": p,
+                },
+                "task": p,
+                "prompt": p,
+                "input": p,
+                "request": p,
+                "content": p,
+            }
 
-        # ═══ محاولات متعددة (4 أنماط) ═══
-        ATTEMPTS = [
-            lambda f: f(prompt),                # (str) — الأكثر شيوعاً
-            lambda f: f(rich_dict),             # (dict) — مع كل المفاتيح
-            lambda f: f(prompt, {}),            # (str, dict)
-            lambda f: f(),                      # ()
-        ]
+            # ═══ محاولات متعددة (4 أنماط) ═══
+            ATTEMPTS = [
+                lambda f: f(p),                # (str) — الأكثر شيوعاً
+                lambda f: f(rich_dict),         # (dict) — مع كل المفاتيح
+                lambda f: f(p, {}),            # (str, dict)
+                lambda f: f(),                  # ()
+            ]
 
-        for i, attempt in enumerate(ATTEMPTS):
-            try:
-                if inspect.iscoroutinefunction(fn):
-                    result = asyncio.run(attempt(fn))
-                else:
-                    result = attempt(fn)
-                break  # نجح — أوقف المحاولات
-            except (TypeError, AttributeError, KeyError) as e:
-                # فشل النمط — جرّب التالي
-                last_error = e
-                continue
-            except Exception as e:
-                # خطأ آخر (ValueError, RuntimeError...)
-                return {"ok": False, "agent": agent_name, "error": str(e),
+            for attempt in ATTEMPTS:
+                try:
+                    if inspect.iscoroutinefunction(fn):
+                        result = asyncio.run(attempt(fn))
+                    else:
+                        result = attempt(fn)
+                    break  # نجح — أوقف المحاولات
+                except (TypeError, AttributeError, KeyError) as e:
+                    last_error = e
+                    continue
+                except Exception as e:
+                    return {"ok": False, "agent": agent_name, "error": str(e),
+                            "elapsed": round(time.time() - start, 3)}
+
+            if result is None:
+                return {"ok": False, "agent": agent_name,
+                        "error": f"كل الأنماط فشلت: {last_error}",
                         "elapsed": round(time.time() - start, 3)}
 
-        if result is None:
-            return {"ok": False, "agent": agent_name,
-                    "error": f"كل الأنماط فشلت: {last_error}",
+            # ═══ إذا كانت النتيجة coroutine لم تُنتظر ═══
+            if inspect.iscoroutine(result):
+                try:
+                    result = asyncio.run(result)
+                except Exception as e:
+                    return {"ok": False, "agent": agent_name, "error": str(e),
+                            "elapsed": round(time.time() - start, 3)}
+
+            result_str = str(result)[:2000]
+
+            # ═══ CACHE SET ═══
+            try:
+                from src.orchestrator.agent_cache import set as cache_set
+                cache_set(agent_name, p, result_str)
+            except Exception:
+                pass
+
+            return {
+                "ok": True,
+                "agent": agent_name,
+                "method": method,
+                "result": result_str,
+                "elapsed": round(time.time() - start, 3),
+            }
+
+        def _loader(name: str) -> Any:
+            return self._get_registry().load_agent(name)
+
+        try:
+            return invoke_agent(
+                agent_name,
+                prompt=prompt,
+                invoker=_invoke,
+                loader=_loader,
+                allowlist=self._allowlist,
+                permission=self._execution_permission,
+            )
+        except ExecutionDenied as e:
+            return {"ok": False, "agent": agent_name, "error": str(e),
                     "elapsed": round(time.time() - start, 3)}
 
-        # ═══ إذا كانت النتيجة coroutine لم تُنتظر ═══
-        if inspect.iscoroutine(result):
-            try:
-                result = asyncio.run(result)
-            except Exception as e:
-                return {"ok": False, "agent": agent_name, "error": str(e),
-                        "elapsed": round(time.time() - start, 3)}
-
-        result_str = str(result)[:2000]
-
-        # ═══ CACHE SET ═══
-        try:
-            from src.orchestrator.agent_cache import set as cache_set
-            cache_set(agent_name, prompt, result_str)
-        except Exception:
-            pass
-
-        return {
-            "ok": True,
-            "agent": agent_name,
-            "method": method,
-            "result": result_str,
-            "elapsed": round(time.time() - start, 3),
-        }
 
     def execute(self, prompt: str, force_strategy: str | None = None) -> dict:
         """ينفذ المهمة."""

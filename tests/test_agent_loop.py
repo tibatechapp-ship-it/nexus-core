@@ -342,6 +342,7 @@ def test_tool_search_memory_empty(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_tool_run_agent_success(monkeypatch: pytest.MonkeyPatch) -> None:
     import nova.registry as reg_mod
+    import novamind.registry as canon_mod
 
     monkeypatch.setenv("NEXUS_ENABLE_DEV_TOOLS", "1")
 
@@ -361,6 +362,8 @@ def test_tool_run_agent_success(monkeypatch: pytest.MonkeyPatch) -> None:
             raise KeyError(name)
 
     monkeypatch.setattr(reg_mod, "REGISTRY", _Reg())
+    monkeypatch.setenv("NEXUS_EXECUTION_ALLOWLIST", "good,nomethod,nope")
+    monkeypatch.setattr(canon_mod, "can_use_tool", lambda name, cap: True)
     reg = build_default_registry(include_dev_tools=True)
     assert "موافقة" in reg.call("run_agent", {"agent": "good", "prompt": "p"})
     assert reg.call("run_agent", {"agent": "good", "prompt": "p", "approval": "yes"}) == "ran p"
@@ -376,6 +379,7 @@ def test_tool_run_agent_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_tool_agents_exception_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     import nova.registry as reg_mod
+    import novamind.registry as canon_mod
 
     monkeypatch.setenv("NEXUS_ENABLE_DEV_TOOLS", "1")
     reg = build_default_registry(include_dev_tools=True)
@@ -389,4 +393,6 @@ def test_tool_agents_exception_branches(monkeypatch: pytest.MonkeyPatch) -> None
             raise RuntimeError("missing agent")
 
     monkeypatch.setattr(reg_mod, "REGISTRY", _Reg())
+    monkeypatch.setenv("NEXUS_EXECUTION_ALLOWLIST", "x")
+    monkeypatch.setattr(canon_mod, "can_use_tool", lambda name, cap: True)
     assert reg.call("run_agent", {"agent": "x", "prompt": "y", "approval": "yes"}).startswith("خطأ")

@@ -32,6 +32,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "read_all",
         "write_decisions",
         "override",
+        "execute_agent",
     ],
 
     # ─── Researcher: بحث وتحليل ───
@@ -41,6 +42,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "document",
         "search",
         "gather_context",
+        "execute_agent",
     ],
 
     # ─── Engineer: بناء واختبار ───
@@ -53,6 +55,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "commit",
         "install_deps",
         "read_all",
+        "execute_agent",
     ],
 
     # ─── Quality: مراجعة وتدقيق ───
@@ -63,6 +66,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "audit",
         "block_merge",
         "report_issues",
+        "execute_agent",
     ],
 
     # ─── Automation: مراقبة وتنفيذ ───
@@ -73,6 +77,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "read_status",
         "execute_scheduled",
         "heal",
+        "execute_agent",
     ],
 
     # ─── Ops (جديد للـ maintenance_agent) ───
@@ -83,6 +88,7 @@ ROLE_PERMISSIONS: Dict[str, List[str]] = {
         "apply_fix",
         "report_issues",
         "heal",
+        "execute_agent",
     ],
 }
 
@@ -156,6 +162,26 @@ AGENT_ROLE_OVERRIDES: Dict[str, str] = {
     "data_scientist": "researcher",
     "embedding_agent": "researcher",
     "indexing_agent": "researcher",
+
+    # ─── Core-only names (skills_registry.json) ───
+    # These names are declared by the core registry but are absent from
+    # nova.yaml. Explicit overrides keep the facade fail-closed while allowing
+    # every declared core agent to be authorized for execution.
+    "debugger": "engineer",
+    "refactor": "engineer",
+    "performance": "engineer",
+    "designer": "engineer",
+    "reviewer": "quality",
+    "compliance": "quality",
+    "security_auditor": "quality",
+    "analyst": "researcher",
+    "researcher": "researcher",
+    "documentation": "researcher",
+    "reporter": "researcher",
+    "estimator": "executive",
+    "planner": "executive",
+    "orchestrator": "executive",
+    "recovery": "ops",
 }
 
 
