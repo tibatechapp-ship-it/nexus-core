@@ -13,15 +13,19 @@ from pathlib import Path
 from typing import Optional, Dict, List, Any
 from dataclasses import dataclass
 
+from src.core.execution_limits import load_limits as _load_limits
+
 logger = logging.getLogger("llm_router")
 
-# ─── Request budget (v1.32.1) ───
+# ─── Request budget (v1.32.1 / P1-3) ───
 # The OpenAI SDK default (httpx) is a 600s client timeout — a stalled provider
 # hangs the caller for 10 minutes. We cap it well below that. 60s covers the
 # common slow-but-legit replies (~35-105s observed on groq); override with
-# NEXUS_LLM_TIMEOUT / NEXUS_LLM_RETRIES for a slower deployment.
-DEFAULT_TIMEOUT = float(os.environ.get("NEXUS_LLM_TIMEOUT", "60.0"))
-DEFAULT_RETRIES = int(os.environ.get("NEXUS_LLM_RETRIES", "2"))
+# NEXUS_LLM_TIMEOUT / NEXUS_LLM_RETRIES for a slower deployment. Values are
+# now resolved through the shared bounded reference in src.core.execution_limits.
+_LIMITS = _load_limits()
+DEFAULT_TIMEOUT = _LIMITS.llm_timeout_s
+DEFAULT_RETRIES = _LIMITS.llm_retries
 
 
 # ─── Error Memory integration (v1.13.1.1) ───
