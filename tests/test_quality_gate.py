@@ -19,6 +19,12 @@ P1_1_SUBSET: tuple[str, ...] = (
     "src/novamind/security/masking.py",
     "src/novamind/observability/context.py",
 )
+P1_4_SUBSET: tuple[str, ...] = (
+    "src/novamind/adapters/__init__.py",
+    "src/novamind/adapters/agent_alias.py",
+    "src/novamind/adapters/router_adapter.py",
+)
+PROMOTED_SUBSET: tuple[str, ...] = P1_1_SUBSET + P1_4_SUBSET
 
 
 def _gate_log(tmp_path: Path) -> Path:
@@ -97,26 +103,26 @@ def test_trace_event_fired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert event["agent"] == "quality-gate" and event["outcome"] == "ok"
 
 
-def test_p11_subset_is_bounded() -> None:
+def test_novamind_subset_is_bounded() -> None:
     data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     configured = tuple(data["tool"]["nexus"]["novamind_quality_gate"]["files"])
-    assert configured == P1_1_SUBSET
-    assert novamind_subset() == tuple(REPO / rel for rel in P1_1_SUBSET)
-    for rel in P1_1_SUBSET:
+    assert configured == PROMOTED_SUBSET
+    assert novamind_subset() == tuple(REPO / rel for rel in PROMOTED_SUBSET)
+    for rel in PROMOTED_SUBSET:
         assert (REPO / rel).is_file()
 
 
-def test_p11_subset_is_in_default_annotation_scope(
+def test_novamind_subset_is_in_default_annotation_scope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(REPO)
     files = {path.resolve() for path in expand([Path("src")])}
-    for rel in P1_1_SUBSET:
+    for rel in PROMOTED_SUBSET:
         assert (REPO / rel).resolve() in files
 
 
-def test_p11_subset_files_are_fully_annotated() -> None:
-    for rel in P1_1_SUBSET:
+def test_novamind_subset_files_are_fully_annotated() -> None:
+    for rel in PROMOTED_SUBSET:
         assert check_file(REPO / rel) == []
 
 

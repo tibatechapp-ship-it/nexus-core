@@ -159,7 +159,7 @@ exclude = [
     "src/legacy_root",
 ]
 
-# ─── P1-1 novamind gradual quality gate ─────────────────────────────────────
+# ─── P1-1/P1-4 novamind gradual quality gate ────────────────────────────────
 # Explicit bounded subset promoted to ruff/mypy/annotations in a dedicated CI
 # step. Keep it short; add files only after they pass all three gates.
 [tool.nexus.novamind_quality_gate]
@@ -167,6 +167,10 @@ files = [
     "src/novamind/paths.py",
     "src/novamind/security/masking.py",
     "src/novamind/observability/context.py",
+    # P1-4: adapters bridge between pipeline and registry/router.
+    "src/novamind/adapters/__init__.py",
+    "src/novamind/adapters/agent_alias.py",
+    "src/novamind/adapters/router_adapter.py",
 ]
 
 # ─── pytest ─────────────────────────────────────────────────────────────────

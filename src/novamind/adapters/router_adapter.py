@@ -27,7 +27,7 @@ class RouterAdapter:
         }
     """
 
-    def __init__(self, router):
+    def __init__(self, router: Any) -> None:
         self._router = router
         self._warned = False
 
@@ -37,8 +37,8 @@ class RouterAdapter:
         model: Optional[str] = None,
         timeout: Optional[int] = None,
         system: str = "",
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> Any:
         """
         يحوّل model → role ويستدعي Router الحقيقي.
 
@@ -69,7 +69,6 @@ class RouterAdapter:
         )
 
         # ✅ إذا coroutine — أعِدها كما هي (llm_wrapper سينتظرها)
-        import inspect
         if inspect.iscoroutine(result):
             return result
 
@@ -80,7 +79,7 @@ class RouterAdapter:
         self,
         prompt: str,
         model: Optional[str] = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> Dict[str, Any]:
         """نسخة async."""
         role = self._map_model_to_role(model)
@@ -156,7 +155,7 @@ class RouterAdapter:
         return getattr(self._router, name)
 
 
-def wrap_router(router) -> RouterAdapter:
+def wrap_router(router: Any) -> RouterAdapter:
     """يُلُف Router بـ Adapter."""
     return RouterAdapter(router)
 
