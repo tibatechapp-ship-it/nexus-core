@@ -27,29 +27,29 @@
 
 # | الوكيل | الإطار | الدرجة | الطبقة | الحالة | استيراد ms | استدعاء ms
 ---|---|---|---:|---|---|---:|---:
-1 | a11y | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.9
-2 | alert_bot | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.14
-3 | analyst | core | 100.00 | S 🥇 | healthy | 0.01 | 0.03
+1 | a11y | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.85
+2 | alert_bot | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.1
+3 | analyst | core | 100.00 | S 🥇 | healthy | 0.0 | 0.03
 4 | analyzer | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.12
-5 | api_design | novamind | 100.00 | S 🥇 | healthy | 0.01 | 1.14
-6 | arabic | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.0
+5 | api_design | novamind | 100.00 | S 🥇 | healthy | 0.01 | 1.07
+6 | arabic | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.0
 7 | architect | core | 100.00 | S 🥇 | healthy | 0.0 | 0.02
-8 | architecture | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.14
-9 | auth | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.92
-10 | builder | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.02
+8 | architecture | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.12
+9 | auth | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.88
+10 | builder | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.01
 11 | chief_architect | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.0
-12 | ci_doctor | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.21
-13 | cicd | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.46
-14 | code_review | novamind | 100.00 | S 🥇 | healthy | 0.0 | 1.56
-15 | coder | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.74
+12 | ci_doctor | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.23
+13 | cicd | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.45
+14 | code_review | novamind | 100.00 | S 🥇 | healthy | 0.0 | 1.5
+15 | coder | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.71
 16 | coder | core | 100.00 | S 🥇 | healthy | 0.0 | 0.01
 17 | complexity | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.0
-18 | compliance | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.53
+18 | compliance | novamind | 100.00 | S 🥇 | healthy | 0.01 | 0.52
 19 | compliance | core | 100.00 | S 🥇 | healthy | 0.0 | 0.01
 20 | crypto | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.89
-21 | css | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.59
+21 | css | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.61
 22 | data_scientist | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.0
-23 | db_migration | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.48
+23 | db_migration | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.49
 24 | deadcode | novamind | 100.00 | S 🥇 | healthy | 0.0 | 0.0
 25 | debugger | core | 100.00 | S 🥇 | healthy | 0.0 | 0.01
 
