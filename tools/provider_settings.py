@@ -21,8 +21,12 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
 _APP_DIR = "nexus-provider"
 _MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")
+_PROVIDER_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _PLACEHOLDERS = ("YOUR_", "CHANGEME", "PLACEHOLDER", "<", ">")
 _EXAMPLE_HOSTS = {"example.com", "www.example.com", "example.org", "www.example.org"}
 _LOCAL_SUFFIXES = (".local", ".localhost")
@@ -35,7 +39,9 @@ __all__ = [
     "config_file",
     "load_provider_config",
     "probe_provider_config",
+    "provider_keys_file",
     "save_provider_config",
+    "save_provider_key",
     "selftest",
 ]
 
@@ -49,6 +55,10 @@ def config_dir() -> Path:
 
 def config_file() -> Path:
     return config_dir() / "config.json"
+
+
+def provider_keys_file() -> Path:
+    return config_dir() / "provider-keys.json"
 
 
 def _is_loopback_or_private(host: str) -> bool:
@@ -156,6 +166,29 @@ def probe_provider_config(url: str, model: str, key: str = "") -> bool:
     return isinstance(payload, dict) and isinstance(payload.get("choices"), list)
 
 
+def _atomic_write_json(target: Path, payload: dict[str, str]) -> Path:
+    directory = target.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    if target.is_symlink():
+        raise RuntimeError("refusing to write through a symlinked config path")
+
+    fd, tmp_name = tempfile.mkstemp(prefix=f"{target.stem}.", suffix=".tmp", dir=directory)
+    tmp = Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, target)
+        os.chmod(target, 0o600)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return target
+
+
 def save_provider_config(url: str, model: str, key: str = "", *, verify: bool = False) -> Path:
     """Atomically save provider values with private permissions."""
     if not _valid_url(url):
@@ -167,27 +200,58 @@ def save_provider_config(url: str, model: str, key: str = "", *, verify: bool = 
     if verify and not probe_provider_config(url, model, key):
         raise RuntimeError("provider verification failed; nothing was saved")
 
-    directory = config_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    os.chmod(directory, 0o700)
-    target = config_file()
-    if target.is_symlink():
-        raise RuntimeError("refusing to write through a symlinked config path")
+    return _atomic_write_json(
+        config_file(), {"url": url, "model": model, "key": key}
+    )
 
-    fd, tmp_name = tempfile.mkstemp(prefix="config.", suffix=".tmp", dir=directory)
-    tmp = Path(tmp_name)
+
+def _read_provider_keys() -> dict[str, str]:
+    path = provider_keys_file()
+    if path.is_symlink() or not path.exists():
+        return {}
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump({"url": url, "model": model, "key": key}, handle, ensure_ascii=False)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, target)
-        os.chmod(target, 0o600)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
-    return target
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        name: str(value)
+        for name, value in raw.items()
+        if isinstance(name, str) and _PROVIDER_RE.fullmatch(name) and isinstance(value, str)
+    }
+
+
+def save_provider_key(provider: str, key: str) -> Path:
+    """Store a provider API key outside the repo; never write a raw .env."""
+    if not _PROVIDER_RE.fullmatch(provider):
+        raise ValueError("invalid provider name")
+    if not key or len(key) < 10 or _has_placeholder(key):
+        raise ValueError("invalid API key")
+    payload = _read_provider_keys()
+    payload[provider] = key
+    return _atomic_write_json(provider_keys_file(), payload)
+
+
+class ProviderKey(BaseModel):
+    provider: str
+    api_key: str
+
+
+router = APIRouter()
+
+
+@router.post("/api/settings/provider")
+def set_provider_key(data: ProviderKey) -> dict[str, str]:
+    """Backward-compatible settings route backed by private storage."""
+    provider = data.provider.strip()
+    key = data.api_key.strip()
+    try:
+        target = save_provider_key(provider, key)
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _ = target
+    return {"status": "ok", "message": f"تم حفظ مفتاح {provider} بنجاح"}
 
 
 def clear_provider_config() -> bool:

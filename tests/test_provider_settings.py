@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 
 def _load_module() -> Any:
@@ -112,6 +114,29 @@ def test_check_never_prints_key(ps: Any, capsys: pytest.CaptureFixture[str]) -> 
     output = captured.out + captured.err
     assert "PROVIDER_READY=YES" in captured.out
     assert "sk-super-secret" not in output
+
+
+def test_provider_route_saves_private_key_without_dotenv(
+    ps: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    app = FastAPI()
+    app.router.routes.extend(ps.router.routes)
+    client = TestClient(app)
+    key = "local" + "-test-key-1234567890"
+
+    response = client.post(
+        "/api/settings/provider", json={"provider": "demo", "api_key": key}
+    )
+
+    assert response.status_code == 200
+    assert key not in response.text
+    assert not (cwd / ".env").exists()
+    target = ps.provider_keys_file()
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert ps._read_provider_keys()["demo"] == key
 
 
 def test_selftest(ps: Any) -> None:
