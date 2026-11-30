@@ -27,9 +27,10 @@ import re
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from typing import Any
+
+from src.core.api_backend import validate_provider_url
 
 __all__ = [
     "PRICE_TABLE",
@@ -130,18 +131,9 @@ class OpenAICompatProvider(Provider):
         if not cfg.base_url:
             raise ProviderError("مزوّد حقيقي يحتاج base_url معلنًا")
         try:
-            parsed = urlsplit(cfg.base_url)
-            valid_url = (
-                parsed.scheme in {"http", "https"}
-                and bool(parsed.hostname)
-                and parsed.username is None
-                and parsed.password is None
-            )
-            _ = parsed.port
-        except ValueError:
-            valid_url = False
-        if not valid_url:
-            raise ProviderError("base_url must be a valid HTTP(S) URL without userinfo")
+            validate_provider_url(cfg.base_url)
+        except ValueError as exc:
+            raise ProviderError(str(exc)) from exc
         self.cfg = cfg
         self.name = cfg.name
         self.model = cfg.model

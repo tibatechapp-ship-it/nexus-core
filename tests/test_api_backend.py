@@ -167,10 +167,41 @@ def test_stream_ignores_non_data_lines() -> None:
         b":comment\n",
         b"event: ping\n",
         b'data: {"choices":[{"delta":{"content":"X"}}]}\n',
-        b'data: [DONE]\n',
+        b"data: [DONE]\n",
     ]
     fake = _FakeResp(lines=lines)
     b = _backend()
     with patch("urllib.request.urlopen", return_value=fake):
         pieces = list(b.stream([Message("user", "hi")]))
     assert pieces == ["X"]
+
+
+# ── provider URL policy (Phase 0) ────────────────────────────────────
+
+def test_constructor_rejects_public_plain_http() -> None:
+    with pytest.raises(ValueError, match="HTTPS"):
+        _backend(base_url="http://api.example.com/v1")
+
+
+def test_constructor_allows_loopback_plain_http() -> None:
+    b = _backend(base_url="http://127.0.0.1:11434/v1")
+    assert b.base_url == "http://127.0.0.1:11434/v1"
+
+
+def test_constructor_rejects_embedded_credentials() -> None:
+    with pytest.raises(ValueError, match="credentials"):
+        _backend(base_url="https://user:pass@api.example.com/v1")
+
+
+def test_safe_urlopen_blocks_public_http_before_network() -> None:
+    import urllib.request
+
+    from src.core.api_backend import _safe_urlopen
+
+    req = urllib.request.Request(
+        "http://api.example.com/v1/chat/completions", data=b"{}", method="POST")
+    with patch("urllib.request.urlopen") as mocked, \
+         pytest.raises(PermissionError, match="public HTTP"):
+        _safe_urlopen(req, timeout=1.0)
+    mocked.assert_not_called()
+

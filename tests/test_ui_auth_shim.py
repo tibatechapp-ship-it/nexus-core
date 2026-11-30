@@ -5,7 +5,7 @@ The access guard (``src/security/access.py``) gates every mutating request with
 it would 401 on every save unless a shim attaches the header. The shim must:
 
 * stay a strict no-op when no token is stored (auth-off is the default),
-* bootstrap from ``/?token=XXX`` and then scrub the token out of the URL,
+* never accept a token from the URL or write it into storage from a URL,
 * cover ``fetch`` AND ``XMLHttpRequest`` (the ZUI uses plain ``fetch``, but
   the header must be attached whatever transport a caller picks),
 * be valid JavaScript — proven behaviourally, not by grep.
@@ -60,15 +60,16 @@ def test_shim_is_a_noop_without_a_token(page: tuple[str, str]) -> None:
     assert "if(!tok)return;" in html
 
 
-def test_shim_bootstraps_from_the_query_and_scrubs_it(
+def test_shim_never_bootstraps_from_the_query(
     page: tuple[str, str],
 ) -> None:
-    """``/?token=XXX`` stores the token once and removes it from the URL."""
+    """URL tokens are ignored: no read, no storage write, no URL rewrite."""
     _, html = page
-    assert 'u.searchParams.get("token")' in html
-    assert "localStorage.setItem(K,q)" in html
-    assert 'u.searchParams.delete("token")' in html
-    assert "history.replaceState" in html
+    assert 'searchParams.get("token")' not in html
+    assert "localStorage.setItem" not in html
+    assert 'searchParams.delete("token")' not in html
+    assert "history.replaceState" not in html
+    assert "never accepted from the URL" in html
 
 
 def test_shim_never_recurses(page: tuple[str, str]) -> None:
@@ -180,17 +181,16 @@ def test_shim_attaches_the_token_to_writes_only(
     assert out["get_init"] is None  # GET never gained a header bag
 
 
-def test_shim_bootstraps_the_token_from_the_url(
+def test_shim_ignores_a_token_in_the_url(
     html: str, tmp_path: Path,
 ) -> None:
-    """``/?token=XXX`` is stored once, then scrubbed from the address bar."""
-    out = _run_shim(
-        html, href="http://127.0.0.1:8000/console?token=abc123",
-        store=None, tmp_path=tmp_path,
-    )
-    assert out["stored"] == "abc123"
-    assert "token=" not in out["href"]
-    assert out["href"].endswith("/console")
+    """A URL token is never stored or attached to requests."""
+    url = "http://127.0.0.1:8000/console?token=abc123"
+    out = _run_shim(html, href=url, store=None, tmp_path=tmp_path)
+    assert out["stored"] is None
+    assert out["wrapped"] is False
+    assert out["post"] is None
+    assert out["xhr_header"] is None
 
 
 @pytest.fixture(scope="module")
