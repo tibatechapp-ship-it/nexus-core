@@ -12,10 +12,13 @@ is sent.
   developer instructions built around it) is sent to that provider's
   `/chat/completions` endpoint for inference.
 - Provider values are stored in a user-private config directory with `0700`
-  permissions and a `0600` file. They are never written into the repository,
-  an `.env` file in the working directory, logs, or error messages.
-- Remote endpoints must use HTTPS. Plain HTTP is accepted only for a provider
-  on the same device (`localhost`, `127.0.0.1`, `::1`) or a private LAN address.
+  permissions and `0600` files: `config.json` for the chosen endpoint/model and
+  `provider-keys.json` for named API keys saved by the settings route. They are
+  never written into the repository, an `.env` file in the working directory,
+  logs, or error messages.
+- Remote endpoints must use HTTPS. Plain HTTP is accepted only for loopback
+  providers on the same device (`localhost`, `127.0.0.*`, `::1`); private LAN
+  addresses are rejected by both the API backend and the setup tool.
 - The API key is optional. It is empty for keyless local providers and is
   requested with a hidden prompt for remote providers.
 - A URL token is never accepted by the web UI and is never persisted. Browser
@@ -28,9 +31,9 @@ is sent.
 | User prompts and code snippets | Only when a user submits them | Generate a model answer | Selected model provider (remote or local) | Local conversation/trace files; no server-side account by default | Edit or delete local traces; choose local provider; avoid sensitive input |
 | System / developer instructions | Generated per request | Route to an agent and apply safety rules | Same selected provider | Not persisted by the provider settings store | Choose agent; review in-app notice before sending |
 | Model answers | Returned to the UI and shown to the user | Display and optional audit | Not sent onward by the core | Local trace files | Delete local traces |
-| Provider endpoint URL | Only when configured | Locate the model API | Not shared by the app | Private config file (`0600`) | `--check`, `--verify`, `--clear`, or re-run setup |
-| Provider model name | Only when configured | Select the model | Sent in each inference request | Private config file (`0600`) | Re-run setup |
-| Provider API key | Only when configured | Authenticate to the user's provider | Only the configured endpoint | Private config file (`0600`), hidden prompt | `--clear` deletes it; never printed |
+| Provider endpoint URL | Only when configured | Locate the model API | Not shared by the app | Private `config.json` (`0600`) | `--check`, `--verify`, `--clear`, or re-run setup |
+| Provider model name | Only when configured | Select the model | Sent in each inference request | Private `config.json` (`0600`) | Re-run setup |
+| Provider API key | Only when configured | Authenticate to the user's provider | Only the configured endpoint | Private `config.json` or `provider-keys.json` (`0600`), hidden prompt | `--clear` deletes both stores; `MIND_PROVIDER` selects a named key; never printed |
 | Access token for local UI | Optional, local only | Attach `X-Auth-Token` to mutating UI requests | Not sent to model providers | Browser local storage; never read from URL | Clear browser storage; server operator sets token |
 | Telemetry / audit events | Local file by default | Reproducibility and governance | Not sent to model providers | Local audit/trace files | Delete local audit files where permitted |
 
@@ -47,8 +50,10 @@ is sent.
 - Default operation is offline/hermetic with the deterministic mock provider.
 - A remote provider is used only after explicit setup or explicit environment
   configuration.
-- `http://` is rejected for public hosts by both the API backend and the org
-  provider adapter; `https://` is required for remote inference.
+- `http://` is rejected for every non-loopback host by both the API backend and
+  the setup tool; `https://` is required for remote inference.
+- Redirects are revalidated against the same URL policy, and `Authorization` is
+  stripped when a redirect changes host or scheme.
 - Provider verification makes one tiny OpenAI-compatible request (`ping`) and
   does not save a configuration when that request fails.
 
@@ -63,7 +68,8 @@ you observed. Do not paste API keys or private data into a report.
 
 - Local traces, conversations, and audit logs remain on the device until the
   user deletes them.
-- The provider config can be removed with `python3 tools/provider_settings.py --clear`.
+- Both provider config files can be removed with
+  `python3 tools/provider_settings.py --clear`.
 - Deleting the app data directory removes local traces and provider settings;
   it does not delete data already sent to a configured third-party provider.
 

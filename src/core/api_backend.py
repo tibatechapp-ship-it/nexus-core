@@ -20,6 +20,7 @@ Same interface as OllamaBackend: generate() + stream().
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import time
 import urllib.error
@@ -32,7 +33,18 @@ from .types import Message
 
 # Plain HTTP is acceptable only for a provider on the same device. Remote
 # providers must use TLS so user text and API keys are never sent in clear.
-_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_LOOPBACK_HOSTS = {"localhost", "localhost.localdomain"}
+
+
+def is_loopback_host(host: str) -> bool:
+    """Return True only for names/addresses that resolve to this device."""
+    normalized = host.lower().strip("[]")
+    if normalized in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return bool(ipaddress.ip_address(normalized).is_loopback)
+    except ValueError:
+        return False
 
 
 def validate_provider_url(url: str) -> None:
@@ -54,8 +66,49 @@ def validate_provider_url(url: str) -> None:
         raise ValueError("provider URL must be an absolute HTTP(S) URL")
     if parsed.username is not None or parsed.password is not None:
         raise ValueError("provider URL must not contain embedded credentials")
-    if parsed.scheme == "http" and host.lower() not in _LOOPBACK_HOSTS:
+    if parsed.scheme == "http" and not is_loopback_host(host):
         raise ValueError("public HTTP provider URLs are not allowed; use HTTPS")
+
+
+def _strip_authorization(req: Any) -> None:
+    """Remove credentials from a redirected request (both header stores)."""
+    stores = (getattr(req, "headers", {}), getattr(req, "unredirected_hdrs", {}))
+    for store in stores:
+        for name in list(store):
+            if str(name).lower() == "authorization":
+                del store[name]
+
+
+class _PolicyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Revalidate redirects and drop credentials at a new origin."""
+
+    def redirect_request(
+        self,
+        req: Any,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Any:
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        try:
+            validate_provider_url(newurl)
+        except ValueError as exc:
+            raise PermissionError(f"unsafe provider redirect: {exc}") from exc
+        old = urlsplit(req.full_url)
+        new = urlsplit(newurl)
+        if new.hostname != old.hostname or new.scheme != old.scheme:
+            _strip_authorization(redirected)
+        return redirected
+
+
+def _urlopen(req: Any, *, timeout: float) -> Any:
+    """Open a request through the revalidating redirect policy."""
+    opener = urllib.request.build_opener(_PolicyRedirectHandler())
+    return opener.open(req, timeout=timeout)  # nosec B310 — policy validated above
 
 
 # ─── URL safety: TLS for remote providers, loopback-only plain HTTP ───
@@ -66,9 +119,8 @@ def _safe_urlopen(req: Any, *, timeout: float) -> Any:
         validate_provider_url(url)
     except ValueError as exc:
         raise PermissionError(f"unsafe provider URL: {exc}") from exc
-    # Import the module object so tests patching urllib.request.urlopen still work.
-    import urllib.request as _urllib
-    return _urllib.urlopen(req, timeout=timeout)  # nosec B310 — policy validated above
+    return _urlopen(req, timeout=timeout)
+
 
 __all__ = ["APIBackend", "validate_provider_url"]
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import stat
 import sys
 from pathlib import Path
@@ -30,6 +31,7 @@ def ps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.delenv("MIND_URL", raising=False)
     monkeypatch.delenv("MIND_MODEL", raising=False)
     monkeypatch.delenv("MIND_KEY", raising=False)
+    monkeypatch.delenv("MIND_PROVIDER", raising=False)
     return _load_module()
 
 
@@ -141,3 +143,94 @@ def test_provider_route_saves_private_key_without_dotenv(
 
 def test_selftest(ps: Any) -> None:
     assert ps.selftest() == 0
+
+
+def _auth_headers(req: Any) -> list[str]:
+    return [
+        str(name)
+        for name in list(getattr(req, "headers", {})) + list(getattr(req, "unredirected_hdrs", {}))
+        if str(name).lower() == "authorization"
+    ]
+
+
+def test_named_provider_key_is_consumed(ps: Any) -> None:
+    key = "local" + "-named-key-1234567890"
+    ps.save_provider_config("https://api.example.com/v1", "model-1", "")
+    ps.save_provider_key("demo", key)
+    assert ps.load_provider_config()["key"] == key
+
+
+def test_multiple_named_keys_need_selection(
+    ps: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = "local" + "-key-one-1234567890"
+    second = "local" + "-key-two-1234567890"
+    ps.save_provider_config("https://api.example.com/v1", "model-1", "")
+    ps.save_provider_key("demo1", first)
+    ps.save_provider_key("demo2", second)
+    assert ps.load_provider_config()["key"] == ""
+    monkeypatch.setenv("MIND_PROVIDER", "demo2")
+    assert ps.load_provider_config()["key"] == second
+
+
+def test_private_key_file_rejects_loose_mode_and_symlink(ps: Any, tmp_path: Path) -> None:
+    key = "local" + "-file-key-1234567890"
+    target = ps.provider_keys_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"demo": key}), encoding="utf-8")
+    target.chmod(0o644)
+    assert ps._read_provider_keys() == {}
+
+    target.unlink()
+    decoy = tmp_path / "decoy.json"
+    decoy.write_text(json.dumps({"demo": key}), encoding="utf-8")
+    target.symlink_to(decoy)
+    assert ps._read_provider_keys() == {}
+
+
+def test_clear_deletes_config_and_named_keys(ps: Any) -> None:
+    key = "local" + "-clear-key-1234567890"
+    ps.save_provider_config("https://api.example.com/v1", "model-1", "")
+    ps.save_provider_key("demo", key)
+    assert ps.clear_provider_config() is True
+    assert not ps.config_file().exists()
+    assert not ps.provider_keys_file().exists()
+    assert ps.clear_provider_config() is False
+
+
+def test_private_lan_http_is_rejected_but_loopback_alias_allowed(ps: Any) -> None:
+    with pytest.raises(ValueError, match="HTTPS"):
+        ps.save_provider_config("http://192.168.1.10:11434/v1", "model-1", "")
+    ps.save_provider_config("http://127.0.0.2:11434/v1", "model-1", "")
+    assert ps.load_provider_config()["url"] == "http://127.0.0.2:11434/v1"
+
+
+def test_redirect_to_public_http_is_blocked(ps: Any) -> None:
+    import urllib.request
+
+    req = urllib.request.Request(
+        "https://api.example.com/v1/chat/completions",
+        headers={"Authorization": "Bearer local-key"},
+        method="POST",
+    )
+    handler = ps._PolicyRedirectHandler()
+    with pytest.raises(PermissionError, match="unsafe provider redirect"):
+        handler.redirect_request(
+            req, None, 302, "", {}, "http://api.example.com/v1/chat/completions"
+        )
+
+
+def test_redirect_to_new_host_strips_authorization(ps: Any) -> None:
+    import urllib.request
+
+    req = urllib.request.Request(
+        "https://api.example.com/v1/chat/completions",
+        headers={"Authorization": "Bearer local-key"},
+        method="POST",
+    )
+    handler = ps._PolicyRedirectHandler()
+    redirected = handler.redirect_request(
+        req, None, 302, "", {}, "https://other.example.com/v1/chat/completions"
+    )
+    assert redirected is not None
+    assert _auth_headers(redirected) == []

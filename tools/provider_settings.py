@@ -2,9 +2,9 @@
 """Secret-safe provider settings for the Nexus Core first-run contract.
 
 No key is ever written into the repository. Configuration lives in a user
-private directory (0700) with a single JSON file (0600). Values already
-present in the private config win over environment variables; the wizard is
-only available when a human is at the terminal.
+private directory (0700) with `config.json` and optional `provider-keys.json`
+files (0600). Values already present in the private config win over environment
+variables; the wizard is only available when a human is at the terminal.
 """
 
 from __future__ import annotations
@@ -15,10 +15,12 @@ import ipaddress
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import urllib.request
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
@@ -29,7 +31,7 @@ _MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")
 _PROVIDER_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _PLACEHOLDERS = ("YOUR_", "CHANGEME", "PLACEHOLDER", "<", ">")
 _EXAMPLE_HOSTS = {"example.com", "www.example.com", "example.org", "www.example.org"}
-_LOCAL_SUFFIXES = (".local", ".localhost")
+_LOOPBACK_NAMES = {"localhost", "localhost.localdomain"}
 _MAX_RESPONSE_BYTES = 2_000_000
 _PROBE_TIMEOUT_S = 5.0
 
@@ -61,15 +63,15 @@ def provider_keys_file() -> Path:
     return config_dir() / "provider-keys.json"
 
 
-def _is_loopback_or_private(host: str) -> bool:
-    host = host.lower()
-    if host in {"localhost", "localhost.localdomain"} or host.endswith(_LOCAL_SUFFIXES):
+def _is_loopback(host: str) -> bool:
+    """Return True only for names/addresses that resolve to this device."""
+    normalized = host.lower().strip("[]")
+    if normalized in _LOOPBACK_NAMES:
         return True
     try:
-        addr = ipaddress.ip_address(host)
+        return bool(ipaddress.ip_address(normalized).is_loopback)
     except ValueError:
         return False
-    return bool(addr.is_loopback or addr.is_private)
 
 
 def _has_placeholder(value: str) -> bool:
@@ -78,7 +80,7 @@ def _has_placeholder(value: str) -> bool:
 
 
 def _valid_url(url: str) -> bool:
-    """HTTPS anywhere, plain HTTP only for loopback/private/local hosts."""
+    """HTTPS anywhere, plain HTTP only for loopback hosts on this device."""
     if not url or any(ch.isspace() for ch in url) or _has_placeholder(url):
         return False
     try:
@@ -94,7 +96,7 @@ def _valid_url(url: str) -> bool:
         return False
     if parsed.username is not None or parsed.password is not None:
         return False
-    if parsed.scheme == "http" and not _is_loopback_or_private(host):
+    if parsed.scheme == "http" and not _is_loopback(host):
         return False
     return True
 
@@ -108,16 +110,64 @@ def _valid_key(key: str) -> bool:
     return not key or not _has_placeholder(key)
 
 
-def _read_config_file() -> dict[str, str]:
-    path = config_file()
+def _strip_authorization(req: Any) -> None:
+    """Remove credentials from a redirected request (both header stores)."""
+    stores = (getattr(req, "headers", {}), getattr(req, "unredirected_hdrs", {}))
+    for store in stores:
+        for name in list(store):
+            if str(name).lower() == "authorization":
+                del store[name]
+
+
+class _PolicyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Revalidate redirects and drop credentials at a new origin."""
+
+    def redirect_request(
+        self,
+        req: Any,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Any:
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        if not _valid_url(newurl):
+            raise PermissionError("unsafe provider redirect: URL policy rejected")
+        old = urlsplit(req.full_url)
+        new = urlsplit(newurl)
+        if new.hostname != old.hostname or new.scheme != old.scheme:
+            _strip_authorization(redirected)
+        return redirected
+
+
+def _urlopen(req: Any) -> Any:
+    """Open a probe request through the revalidating redirect policy."""
+    opener = urllib.request.build_opener(_PolicyRedirectHandler())
+    return opener.open(req, timeout=_PROBE_TIMEOUT_S)  # nosec B310 — policy validated above
+
+
+def _read_private_json(path: Path) -> dict[str, str]:
+    """Read a private JSON file only when it exists, is not linked, and is 0600."""
     if path.is_symlink() or not path.exists():
+        return {}
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except OSError:
+        return {}
+    if mode != 0o600:
         return {}
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return {}
-    if not isinstance(raw, dict):
-        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _read_config_file() -> dict[str, str]:
+    raw = _read_private_json(config_file())
     return {
         "url": str(raw.get("url", "")),
         "model": str(raw.get("model", "")),
@@ -126,11 +176,20 @@ def _read_config_file() -> dict[str, str]:
 
 
 def load_provider_config() -> dict[str, str]:
-    """Private config first, then env vars. Returns {} when unusable."""
+    """Private config and named keys first, then env vars. Returns {} when unusable."""
     stored = _read_config_file()
+    named_keys = _read_provider_keys()
+    selected = os.environ.get("MIND_PROVIDER", "").strip()
+    if selected and not _PROVIDER_RE.fullmatch(selected):
+        selected = ""
+    stored_key = ""
+    if selected:
+        stored_key = named_keys.get(selected, "")
+    elif len(named_keys) == 1:
+        stored_key = next(iter(named_keys.values()))
     url = stored.get("url") or os.environ.get("MIND_URL", "")
     model = stored.get("model") or os.environ.get("MIND_MODEL", "")
-    key = stored["key"] if "key" in stored and stored["key"] else os.environ.get("MIND_KEY", "")
+    key = stored.get("key") or stored_key or os.environ.get("MIND_KEY", "")
     if not _valid_url(url) or not _valid_model(model) or not _valid_key(key):
         return {}
     return {"url": url, "model": model, "key": key}
@@ -153,7 +212,7 @@ def probe_provider_config(url: str, model: str, key: str = "") -> bool:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=_PROBE_TIMEOUT_S) as resp:  # nosec B310 — URL validated above
+        with _urlopen(req) as resp:
             raw = resp.read(_MAX_RESPONSE_BYTES + 1)
     except Exception:
         return False
@@ -192,7 +251,7 @@ def _atomic_write_json(target: Path, payload: dict[str, str]) -> Path:
 def save_provider_config(url: str, model: str, key: str = "", *, verify: bool = False) -> Path:
     """Atomically save provider values with private permissions."""
     if not _valid_url(url):
-        raise ValueError("invalid provider URL (HTTPS required; HTTP only for local hosts)")
+        raise ValueError("invalid provider URL (HTTPS required; HTTP only for loopback)")
     if not _valid_model(model):
         raise ValueError("invalid model name")
     if not _valid_key(key):
@@ -206,15 +265,7 @@ def save_provider_config(url: str, model: str, key: str = "", *, verify: bool = 
 
 
 def _read_provider_keys() -> dict[str, str]:
-    path = provider_keys_file()
-    if path.is_symlink() or not path.exists():
-        return {}
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return {}
-    if not isinstance(raw, dict):
-        return {}
+    raw = _read_private_json(provider_keys_file())
     return {
         name: str(value)
         for name, value in raw.items()
@@ -255,12 +306,13 @@ def set_provider_key(data: ProviderKey) -> dict[str, str]:
 
 
 def clear_provider_config() -> bool:
-    """Delete the private config; idempotent. Returns True when a file existed."""
-    target = config_file()
-    if target.exists() or target.is_symlink():
-        target.unlink()
-        return True
-    return False
+    """Delete config plus named keys; idempotent. True when anything existed."""
+    removed = False
+    for target in (config_file(), provider_keys_file()):
+        if target.exists() or target.is_symlink():
+            target.unlink()
+            removed = True
+    return removed
 
 
 def run_setup_wizard(*, verify: bool = False) -> int:
@@ -285,6 +337,8 @@ def selftest() -> int:
     assert _valid_url("https://api.example.com/v1")
     assert _valid_url("http://127.0.0.1:11434/v1")
     assert _valid_url("http://[::1]:11434/v1")
+    assert _valid_url("http://127.0.0.2:11434/v1")
+    assert not _valid_url("http://192.168.1.10:11434/v1")
     assert not _valid_url("http://api.example.com/v1")
     assert not _valid_url("https://user:pass@api.example.com/v1")
     assert not _valid_url("https://YOUR_PROVIDER_ENDPOINT")
@@ -312,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
         return selftest()
     if args.clear:
         clear_provider_config()
-        print("provider config cleared")
+        print("provider config and keys cleared")
         return 0
     if args.check:
         cfg = load_provider_config()
