@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from src.core.api_backend import APIBackend
+from src.core.api_backend import APIBackend, _PolicyRedirectHandler, validate_provider_url
 from src.core.types import Message
 
 
@@ -98,7 +98,7 @@ def test_generate_returns_content() -> None:
         "choices": [{"message": {"content": "def f(): pass"}}],
     })
     b = _backend()
-    with patch("urllib.request.urlopen", return_value=fake):
+    with patch("src.core.api_backend._urlopen", return_value=fake):
         out = b.generate([Message("user", "hi")])
     assert out == "def f(): pass"
 
@@ -114,7 +114,7 @@ def test_generate_retries_once_on_network_error() -> None:
         return _FakeResp(payload={"choices": [{"message": {"content": "OK"}}]})
 
     b = _backend()
-    with patch("urllib.request.urlopen", side_effect=_fake), patch("time.sleep"):
+    with patch("src.core.api_backend._urlopen", side_effect=_fake), patch("time.sleep"):
         out = b.generate([Message("user", "hi")])
     assert out == "OK"
     assert calls["n"] == 2
@@ -129,7 +129,7 @@ def test_generate_includes_tools_in_payload() -> None:
 
     b = _backend()
     tools = [{"type": "function", "function": {"name": "read_file"}}]
-    with patch("urllib.request.urlopen", side_effect=_fake):
+    with patch("src.core.api_backend._urlopen", side_effect=_fake):
         b.generate([Message("user", "hi")], tools=tools)
 
     payload = captured[0]
@@ -141,7 +141,7 @@ def test_generate_includes_tools_in_payload() -> None:
 def test_generate_raises_on_malformed_response() -> None:
     fake = _FakeResp(payload={"unexpected": "shape"})
     b = _backend()
-    with patch("urllib.request.urlopen", return_value=fake), \
+    with patch("src.core.api_backend._urlopen", return_value=fake), \
          pytest.raises(RuntimeError, match="malformed"):
         b.generate([Message("user", "hi")])
 
@@ -157,7 +157,7 @@ def test_stream_yields_chunks_and_stops_at_done() -> None:
     ]
     fake = _FakeResp(lines=lines)
     b = _backend()
-    with patch("urllib.request.urlopen", return_value=fake):
+    with patch("src.core.api_backend._urlopen", return_value=fake):
         pieces = list(b.stream([Message("user", "hi")]))
     assert pieces == ["Hel", "lo"]
 
@@ -167,10 +167,109 @@ def test_stream_ignores_non_data_lines() -> None:
         b":comment\n",
         b"event: ping\n",
         b'data: {"choices":[{"delta":{"content":"X"}}]}\n',
-        b'data: [DONE]\n',
+        b"data: [DONE]\n",
     ]
     fake = _FakeResp(lines=lines)
     b = _backend()
-    with patch("urllib.request.urlopen", return_value=fake):
+    with patch("src.core.api_backend._urlopen", return_value=fake):
         pieces = list(b.stream([Message("user", "hi")]))
     assert pieces == ["X"]
+
+
+# ── provider URL policy (Phase 0) ────────────────────────────────────
+
+def test_constructor_rejects_public_plain_http() -> None:
+    with pytest.raises(ValueError, match="HTTPS"):
+        _backend(base_url="http://api.example.com/v1")
+
+
+def test_constructor_allows_loopback_plain_http() -> None:
+    b = _backend(base_url="http://127.0.0.1:11434/v1")
+    assert b.base_url == "http://127.0.0.1:11434/v1"
+
+
+def test_constructor_rejects_embedded_credentials() -> None:
+    with pytest.raises(ValueError, match="credentials"):
+        _backend(base_url="https://user:pass@api.example.com/v1")
+
+
+def test_safe_urlopen_blocks_public_http_before_network() -> None:
+    import urllib.request
+
+    from src.core.api_backend import _safe_urlopen
+
+    req = urllib.request.Request(
+        "http://api.example.com/v1/chat/completions", data=b"{}", method="POST")
+    with patch("src.core.api_backend._urlopen") as mocked, \
+         pytest.raises(PermissionError, match="public HTTP"):
+        _safe_urlopen(req, timeout=1.0)
+    mocked.assert_not_called()
+
+
+def test_url_policy_rejects_private_lan_http() -> None:
+    with pytest.raises(ValueError, match="public HTTP"):
+        validate_provider_url("http://192.168.1.10:11434/v1")
+    with pytest.raises(ValueError, match="public HTTP"):
+        validate_provider_url("http://10.0.0.5:11434/v1")
+
+
+def test_url_policy_accepts_loopback_aliases() -> None:
+    validate_provider_url("http://127.0.0.2:11434/v1")
+    validate_provider_url("http://localhost.localdomain:11434/v1")
+    validate_provider_url("http://[::1]:11434/v1")
+
+
+def _auth_headers(req: Any) -> list[str]:
+    return [
+        str(name)
+        for name in list(getattr(req, "headers", {})) + list(getattr(req, "unredirected_hdrs", {}))
+        if str(name).lower() == "authorization"
+    ]
+
+
+def test_redirect_to_public_http_is_blocked() -> None:
+    import urllib.request
+
+    req = urllib.request.Request(
+        "https://api.example.com/v1/chat/completions",
+        headers={"Authorization": "Bearer local-key"},
+        method="POST",
+    )
+    handler = _PolicyRedirectHandler()
+    with pytest.raises(PermissionError, match="unsafe provider redirect"):
+        handler.redirect_request(
+            req, None, 302, "", {}, "http://api.example.com/v1/chat/completions"
+        )
+
+
+def test_redirect_to_new_host_strips_authorization() -> None:
+    import urllib.request
+
+    req = urllib.request.Request(
+        "https://api.example.com/v1/chat/completions",
+        headers={"Authorization": "Bearer local-key"},
+        method="POST",
+    )
+    handler = _PolicyRedirectHandler()
+    redirected = handler.redirect_request(
+        req, None, 302, "", {}, "https://other.example.com/v1/chat/completions"
+    )
+    assert redirected is not None
+    assert _auth_headers(redirected) == []
+
+
+def test_redirect_scheme_downgrade_strips_authorization() -> None:
+    import urllib.request
+
+    req = urllib.request.Request(
+        "https://127.0.0.1:11434/v1/chat/completions",
+        headers={"Authorization": "Bearer local-key"},
+        method="POST",
+    )
+    handler = _PolicyRedirectHandler()
+    redirected = handler.redirect_request(
+        req, None, 302, "", {}, "http://127.0.0.1:11434/v1/chat/completions"
+    )
+    assert redirected is not None
+    assert _auth_headers(redirected) == []
+

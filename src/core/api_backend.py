@@ -20,25 +20,109 @@ Same interface as OllamaBackend: generate() + stream().
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from typing import Any, Sequence
+from urllib.parse import urlsplit
 
 from .types import Message
 
-# ─── URL safety: only allow http/https (blocks file://, ftp://, etc.) ───
-def _safe_urlopen(req: Any, *, timeout: float) -> Any:
-    """Open a URL request, rejecting anything but http:// or https://."""
-    url = req.full_url if hasattr(req, "full_url") else str(req)
-    if not (url.startswith("http://") or url.startswith("https://")):
-        raise PermissionError(f"unsafe URL scheme (only http/https allowed): {url[:60]}")
-    import urllib.request as _urllib
-    return _urllib.urlopen(req, timeout=timeout)  # nosec B310 — scheme validated above
+# Plain HTTP is acceptable only for a provider on the same device. Remote
+# providers must use TLS so user text and API keys are never sent in clear.
+_LOOPBACK_HOSTS = {"localhost", "localhost.localdomain"}
 
-__all__ = ["APIBackend"]
+
+def is_loopback_host(host: str) -> bool:
+    """Return True only for names/addresses that resolve to this device."""
+    normalized = host.lower().strip("[]")
+    if normalized in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return bool(ipaddress.ip_address(normalized).is_loopback)
+    except ValueError:
+        return False
+
+
+def validate_provider_url(url: str) -> None:
+    """Fail closed on provider URLs that would leak text over clear HTTP.
+
+    HTTPS is required for every remote host; ``http://`` remains available
+    only for loopback providers (Ollama, vLLM, local test endpoints). Embedded
+    credentials and malformed ports are always rejected.
+    """
+    if any(ch.isspace() for ch in url):
+        raise ValueError("provider URL must not contain whitespace")
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname or ""
+        _ = parsed.port  # malformed ports raise ValueError
+    except ValueError as exc:
+        raise ValueError("provider URL must be a valid HTTP(S) URL") from exc
+    if parsed.scheme not in {"http", "https"} or not host:
+        raise ValueError("provider URL must be an absolute HTTP(S) URL")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("provider URL must not contain embedded credentials")
+    if parsed.scheme == "http" and not is_loopback_host(host):
+        raise ValueError("public HTTP provider URLs are not allowed; use HTTPS")
+
+
+def _strip_authorization(req: Any) -> None:
+    """Remove credentials from a redirected request (both header stores)."""
+    stores = (getattr(req, "headers", {}), getattr(req, "unredirected_hdrs", {}))
+    for store in stores:
+        for name in list(store):
+            if str(name).lower() == "authorization":
+                del store[name]
+
+
+class _PolicyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Revalidate redirects and drop credentials at a new origin."""
+
+    def redirect_request(
+        self,
+        req: Any,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Any:
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None:
+            return None
+        try:
+            validate_provider_url(newurl)
+        except ValueError as exc:
+            raise PermissionError(f"unsafe provider redirect: {exc}") from exc
+        old = urlsplit(req.full_url)
+        new = urlsplit(newurl)
+        if new.hostname != old.hostname or new.scheme != old.scheme:
+            _strip_authorization(redirected)
+        return redirected
+
+
+def _urlopen(req: Any, *, timeout: float) -> Any:
+    """Open a request through the revalidating redirect policy."""
+    opener = urllib.request.build_opener(_PolicyRedirectHandler())
+    return opener.open(req, timeout=timeout)  # nosec B310 — policy validated above
+
+
+# ─── URL safety: TLS for remote providers, loopback-only plain HTTP ───
+def _safe_urlopen(req: Any, *, timeout: float) -> Any:
+    """Open a URL request after applying the provider URL policy."""
+    url = req.full_url if hasattr(req, "full_url") else str(req)
+    try:
+        validate_provider_url(url)
+    except ValueError as exc:
+        raise PermissionError(f"unsafe provider URL: {exc}") from exc
+    return _urlopen(req, timeout=timeout)
+
+
+__all__ = ["APIBackend", "validate_provider_url"]
 
 
 class APIBackend:
@@ -52,6 +136,7 @@ class APIBackend:
         timeout: float = 120.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        validate_provider_url(self.base_url)
         if isinstance(api_keys, str):
             keys = [k.strip() for k in api_keys.split(",") if k.strip()]
         else:

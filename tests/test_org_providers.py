@@ -116,6 +116,18 @@ class TestRealAdapterGuards:
             provider.complete([{"role": "user", "content": "hi"}])
         assert "super-secret-key" not in str(exc_info.value)
 
+    def test_public_http_is_rejected(self) -> None:
+        with pytest.raises(ProviderError, match="HTTPS"):
+            OpenAICompatProvider(ProviderConfig(
+                name="openai-compat", model="m",
+                base_url="http://api.example.com/v1"))
+
+    def test_loopback_http_is_allowed(self) -> None:
+        provider = OpenAICompatProvider(ProviderConfig(
+            name="openai-compat", model="m",
+            base_url="http://127.0.0.1:11434/v1"))
+        assert provider._base == "http://127.0.0.1:11434/v1"
+
 
 class TestPoolFromEnv:
     def test_mock_only_without_env(self) -> None:
