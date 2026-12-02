@@ -36,6 +36,7 @@ _SECRET_PATTERNS = (
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"(?i)\bauthorization\s*[:=]\s*Bearer\s+[A-Za-z0-9._~+/-]+=*"),
     re.compile(r"(?i)(://[^:/\s]+:)[^@/\s]+(@)"),
     re.compile(
         r"""(?i)\b(api[_-]?key|access[_-]?token|client[_-]?secret|password|secret|token|authorization)"""
