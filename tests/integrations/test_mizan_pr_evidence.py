@@ -78,9 +78,19 @@ class EvidenceContractTests(unittest.TestCase):
     def test_credential_fields_are_redacted(self):
         scan = complete_scan()
         scan["analysis"]["api_key"] = "very-secret-value-12345"
+        scan["analysis"]["token"] = "opaque-generic-token-value-98765"
+        scan["analysis"]["authorization"] = "Bearer opaque-bearer-token-value-98765"
+        scan["analysis"]["headers"] = {
+            "Authorization": "Bearer nested-bearer-token-value-98765"
+        }
         scan["analysis"]["example"] = "ghp_abcdefghijklmnopqrstuvwxyz123456"
         report = self.build(scan)
         self.assertEqual(report["scan"]["analysis"]["api_key"], "[REDACTED]")
+        self.assertEqual(report["scan"]["analysis"]["token"], "[REDACTED]")
+        self.assertEqual(report["scan"]["analysis"]["authorization"], "[REDACTED]")
+        self.assertEqual(
+            report["scan"]["analysis"]["headers"]["Authorization"], "[REDACTED]"
+        )
         self.assertIn("[REDACTED]", report["scan"]["analysis"]["example"])
 
 
