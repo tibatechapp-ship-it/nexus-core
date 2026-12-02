@@ -89,7 +89,7 @@ class EvidenceContractTests(unittest.TestCase):
         self.assertEqual(report["scan"]["analysis"]["api_key"], "[REDACTED]")
         self.assertEqual(report["scan"]["analysis"]["token"], "[REDACTED]")
         self.assertEqual(report["scan"]["analysis"]["authorization"], "[REDACTED]")
-        self.assertEqual(report["scan"]["analysis"]["log"], "Authorization: [REDACTED]")
+        self.assertEqual(report["scan"]["analysis"]["log"], "[REDACTED]")
         self.assertEqual(
             report["scan"]["analysis"]["headers"]["Authorization"], "[REDACTED]"
         )
