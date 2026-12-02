@@ -84,10 +84,12 @@ class EvidenceContractTests(unittest.TestCase):
             "Authorization": "Bearer nested-bearer-token-value-98765"
         }
         scan["analysis"]["example"] = "ghp_abcdefghijklmnopqrstuvwxyz123456"
+        scan["analysis"]["log"] = "Authorization: Bearer raw-bearer-secret-value-98765"
         report = self.build(scan)
         self.assertEqual(report["scan"]["analysis"]["api_key"], "[REDACTED]")
         self.assertEqual(report["scan"]["analysis"]["token"], "[REDACTED]")
         self.assertEqual(report["scan"]["analysis"]["authorization"], "[REDACTED]")
+        self.assertEqual(report["scan"]["analysis"]["log"], "Authorization: [REDACTED]")
         self.assertEqual(
             report["scan"]["analysis"]["headers"]["Authorization"], "[REDACTED]"
         )
