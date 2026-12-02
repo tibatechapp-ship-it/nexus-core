@@ -38,11 +38,11 @@ _SECRET_PATTERNS = (
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"(?i)(://[^:/\s]+:)[^@/\s]+(@)"),
     re.compile(
-        r"""(?i)\b(api[_-]?key|access[_-]?token|client[_-]?secret|password|secret)"""
+        r"""(?i)\b(api[_-]?key|access[_-]?token|client[_-]?secret|password|secret|token|authorization)"""
         r"""(\s*[:=]\s*)(["']?)[A-Za-z0-9_./+=:-]{8,}(["']?)"""
     ),
 )
-_SECRET_KEYS = ("password", "secret", "private_key", "access_token", "api_key", "client_secret", "credential")
+_SECRET_KEYS = ("password", "secret", "private_key", "access_token", "api_key", "client_secret", "credential", "token", "authorization")
 
 
 def sanitize(value: Any, key: str = "") -> Any:
