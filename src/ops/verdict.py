@@ -12,18 +12,22 @@
    قاسية على كل تنفيذ.
 
 الحد الصادق المعلن: العزل هنا على مستوى العملية (rlimits + بيئة
-مُنقَّحة + مجلد مؤقت) — الحجب الصارم للشبكة على مستوى النواة يتطلّب
-مشغّل حاويات، و``SandboxPolicy.container_runner`` هو الخطّاف المعلن
-له؛ غيابه يُنزل الثقة لا الصدق.
+مُنقَّحة + مجلد مؤقت)، ولا يحجب الشبكة. مشغّل الحاويات غير موصول؛
+إذا ضُبط ``SandboxPolicy.container_runner`` يرفضه المشغّل صراحةً بدلاً
+من تجاهله أو الإبلاغ عن عزل غير حقيقي.
 """
 
 from __future__ import annotations
 
 import os
 import re
-import resource
 import subprocess
+import sys
 import tempfile
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None  # type: ignore[assignment]
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -74,7 +78,7 @@ DEFAULT_MEMORY_BYTES = 512 * 1024 * 1024
 
 @dataclass(frozen=True)
 class SandboxPolicy:
-    """سياسة العزل — السقوف معلنة هنا وحدها ولا تجاوز خارجها."""
+    """سياسة حدود العملية؛ الشبكة غير معزولة ومشغّل الحاويات غير موصول."""
 
     cpu_seconds: int = 10
     memory_bytes: int = DEFAULT_MEMORY_BYTES
@@ -117,6 +121,10 @@ class IsolatedRunner:
 
     def __init__(self, policy: SandboxPolicy | None = None) -> None:
         self._policy = policy or SandboxPolicy()
+        if self._policy.container_runner is not None:
+            raise NotImplementedError(
+                "IsolatedRunner does not implement container execution"
+            )
 
     def run_python(self, code: str, stdin: str = "") -> ProbeResult:
         """تنفيذ كود بايثون داخل العزل — ملف مؤقت يُحذف، والبيئة أدنى حدًا."""
@@ -130,11 +138,14 @@ class IsolatedRunner:
             script = Path(workdir) / "probe.py"
             script.write_text(code, encoding="utf-8")
             try:
+                run_kwargs: dict[str, Any] = {}
+                if os.name != "nt" and resource is not None:
+                    run_kwargs["preexec_fn"] = self._preexec
                 proc = subprocess.run(  # noqa: S603 — العزل نفسه هو الغرض
-                    ["python3", str(script)],
+                    [sys.executable, str(script)],
                     input=stdin, capture_output=True, text=True,
                     timeout=self._policy.timeout_sec, cwd=workdir, env=env,
-                    preexec_fn=self._preexec,
+                    **run_kwargs,
                 )
                 return ProbeResult(
                     ok=proc.returncode == 0, exit_code=proc.returncode,
@@ -149,6 +160,8 @@ class IsolatedRunner:
 
     def _preexec(self) -> None:  # pragma: no cover — تعمل في العملية الابن فقط
         """قيود العملية الابن — الذاكرة والـ CPU وقائد المجموعة."""
+        if resource is None:
+            return
         resource.setrlimit(resource.RLIMIT_AS,
                            (self._policy.memory_bytes, self._policy.memory_bytes))
         resource.setrlimit(resource.RLIMIT_CPU,

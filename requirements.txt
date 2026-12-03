@@ -1,13 +1,13 @@
 # nexus-core — dependencies
 #
 # SOURCE OF TRUTH: pyproject.toml  [project.optional-dependencies]
-# This file mirrors the `dev` + `voice` extras so a plain
+# This file mirrors the `dev` + `voice` + `tui` extras so a plain
 # `pip install -r requirements.txt` gives a working development setup.
-# It is NOT read by CI, the Makefile, or the build — CI installs the same
-# extras explicitly via `pip install -e ".[dev,novamind]"`. Keep both in sync.
+# CI uses this manifest for dependency auditing; its test job installs the
+# same extras explicitly. The Makefile and build do not read this file.
 #
 # Install everything declared here:
-#   pip install -e ".[dev,voice]"
+#   pip install -e ".[dev,voice,tui]"
 # Fully-pinned lock (optional, generates exact transitive versions):
 #   pip install pip-tools
 #   pip-compile --extra dev --extra voice --output-file requirements.txt pyproject.toml
@@ -17,9 +17,12 @@ pytest==9.2.0
 pytest-cov
 pytest-textual-snapshot
 textual>=0.80
+rich>=13
 pytest-asyncio>=0.24
 pytest-benchmark>=5.3.1
 syrupy>=4
+mypy
+ruff
 
 # ── voice  (optional voice features) ───────────────────────────────────────
 gTTS>=2.5.0

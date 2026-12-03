@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 import os
-import resource
 import subprocess
 import sys
 import tempfile
 import time
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None  # type: ignore[assignment]
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -33,6 +36,8 @@ class Sandbox:
         self.memory_mb = memory_mb
 
     def _set_limits(self):
+        if resource is None:
+            return
         resource.setrlimit(
             resource.RLIMIT_CPU,
             (self.timeout, self.timeout + 2)
@@ -65,7 +70,11 @@ class Sandbox:
                     text=True,
                     timeout=self.timeout,
                     cwd=tmpdir,
-                    preexec_fn=self._set_limits if os.name == "posix" else None,
+                    preexec_fn=(
+                        self._set_limits
+                        if os.name == "posix" and resource is not None
+                        else None
+                    ),
                     env={"PATH": "/usr/bin:/bin", "HOME": tmpdir},
                 )
                 stdout = proc.stdout

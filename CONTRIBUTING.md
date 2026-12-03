@@ -1,81 +1,51 @@
 # Contributing
 
-Thanks for wanting to help. This is a small, focused project — two
-single-file assistants for [Termux](https://termux.dev) — and the rules are
-simple.
-
-## Ground rules
-
-- **Everything is type-annotated.** Every function and method declares its
-  argument and return types. CI runs `ruff` + `mypy` and will fail otherwise.
-- **Standard library only** for the core. Optional voice extras (`gTTS`,
-  `SpeechRecognition`) are imported lazily and must never be required to import
-  the modules.
-- **No secrets, ever.** Tokens live in `~/.config/zyvo/telegram.env` (never in
-  the repo). CI scans for leaked secrets.
-- **No external services** in the test suite — the tests are self-contained.
+Thanks for contributing to [nexus-core](https://github.com/tibatechapp-ship-it/nexus-core).
+The repository combines a stdlib-first agent framework with optional UI,
+workbench, and NovaMind layers.
 
 ## Development setup
 
-```bash
-git clone https://github.com/tibatechapp-ship-it/tyb-zyv-ai.git
-cd tyb-zyv-ai
-
-# runtime extras (optional, for a full voice experience)
-pip install -r requirements.txt
-
-# test + lint tooling
-pip install pytest pytest-cov ruff mypy
-```
-
-## Before you open a pull request
+Use Python 3.11 or newer. From the repository root, install the development
+and TUI extras:
 
 ```bash
-# 1. syntax
-python -m py_compile zyvo-telegram.py zyvo-voice.py
-
-# 2. style + types
-ruff check .
-mypy zyvo-telegram.py zyvo-voice.py
-
-# 3. every function still annotated
-python scripts/check_annotations.py
-
-# 4. the test suite, with coverage
-pytest --cov --cov-report=term-missing
+python -m pip install -e ".[dev,tui]"
 ```
 
-Keep:
-- all four checks green, and
-- **coverage ≥ 80 %**.
+The core runtime is stdlib-only; optional features are declared in
+`pyproject.toml`. Development and isolation checks are designed for Linux and
+Termux, where the POSIX resource and process APIs used by the sandbox are
+available.
 
-## Adding a feature
+## Before submitting changes
 
-1. Fork and branch (`git checkout -b feature/my-change`).
-2. Add the code **and** its tests (see [`docs/TESTING.md`](docs/TESTING.md) for
-   how the fixtures and fakes work).
-3. Run the four checks above.
-4. Open a pull request describing *what* changed and *why*.
+Run the required checks:
 
-Test names should read like sentences — `test_run_turn_retries_on_error`,
-`test_speak_chunks_and_uses_lang` — so the output doubles as documentation.
+```bash
+make check
+```
 
-## Reporting bugs
+This runs Ruff, mypy, annotation and version checks, and the framework test
+suite with the 95% coverage floor. For targeted changes, run the relevant test
+file first; see [`docs/TESTING.md`](docs/TESTING.md) for the exact commands and
+CI scopes.
 
-Open an [issue](https://github.com/tibatechapp-ship-it/tyb-zyv-ai/issues) with:
-- what you ran (the exact command),
-- what you expected,
-- what actually happened (paste the output),
-- your Termux/Python versions (`python3 --version`, `uname -a`).
+Add focused tests for behavior you change. Keep tests deterministic: do not
+call live providers or external services, and use the repository's fixtures
+and fakes.
 
-## Code style
+## Code and security
 
-- 4-space indentation, ≤ 100 columns.
-- `ruff` default rules (`E4,E7,E9,F`) — fix, don't suppress, where reasonable.
-- Prefer small, pure functions and explicit names over clever one-liners.
-- Comments explain *why*, not *what*.
+- Keep all functions and methods type-annotated.
+- Follow the configured Ruff rules and the 100-character line limit.
+- Do not commit credentials, tokens, or runtime data.
+- Preserve the separation between the framework gate and the optional
+  NovaMind reporting lane; do not make that lane a blocking gate without an
+  explicit project decision.
 
-## License
+## Reporting issues
 
-By contributing you agree your work is released under the
-[MIT License](LICENSE).
+File bugs and feature requests in the
+[nexus-core issue tracker](https://github.com/tibatechapp-ship-it/nexus-core/issues).
+Include the exact command, expected behavior, actual output, and Python version.

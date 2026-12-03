@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import json
 import os
-import resource
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None  # type: ignore[assignment]
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +108,8 @@ def seed_workspace(root: Path, workdir: Path) -> dict:
 
 def _make_limits() -> None:
     """Termux-safe resource caps (CPU 60s, files 5MiB, 64 procs) — no RLIMIT_AS."""
+    if resource is None:
+        return
     for res, limit in (
         (resource.RLIMIT_CPU, 60),
         (resource.RLIMIT_FSIZE, 5 * 1024 * 1024),
@@ -221,6 +226,8 @@ def run_cmd(cmd: list, workdir: Path, timeout: int = MAX_TIMEOUT_S) -> dict:
     timeout = min(max(int(timeout), 1), MAX_TIMEOUT_S)
     env = {"HOME": str(workdir), "TMPDIR": str(workdir), "PATH": os.environ.get("PATH", "/usr/bin"),
            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.environ.get("PYTHONPATH", "")}
+    if os.name == "nt":
+        env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "")
     preexec = _make_limits if os.name == "posix" else None  # pragma: no cover - platform split
     try:
         proc = subprocess.Popen(  # noqa: S603 — argv list, no shell

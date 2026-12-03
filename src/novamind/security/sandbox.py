@@ -1,8 +1,11 @@
 """Sandbox — Isolated Execution."""
 import subprocess
-import resource
 import tempfile
 from pathlib import Path
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None  # type: ignore[assignment]
 
 
 class Sandbox:
@@ -19,6 +22,8 @@ class Sandbox:
 
         try:
             def preexec():
+                if resource is None:
+                    return
                 resource.setrlimit(
                     resource.RLIMIT_AS,
                     (self.max_memory, self.max_memory)
@@ -34,7 +39,7 @@ class Sandbox:
                 capture_output=True,
                 text=True,
                 timeout=self.timeout,
-                preexec_fn=preexec,
+                preexec_fn=preexec if resource is not None else None,
                 cwd="/tmp",
                 env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"},
             )

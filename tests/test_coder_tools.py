@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Mapping
@@ -571,6 +572,8 @@ def test_apply_plan_rolls_back_edited_file(
     monkeypatch.setenv(DEV_TOOLS_ENV, "1")
     (workspace / "a.txt").write_text("a\n", encoding="utf-8")
     (workspace / "b.txt").write_text("b\n", encoding="utf-8")
+    original_a = (workspace / "a.txt").read_bytes()
+    original_b = (workspace / "b.txt").read_bytes()
     original = coder_module._atomic_write
     calls = {"count": 0}
 
@@ -605,8 +608,8 @@ def test_apply_plan_rolls_back_edited_file(
         approval=_APPROVAL,
     )
     assert outcome["code"] == coder_module.CODE_RUNTIME
-    assert (workspace / "a.txt").read_text(encoding="utf-8") == "a\n"
-    assert (workspace / "b.txt").read_text(encoding="utf-8") == "b\n"
+    assert (workspace / "a.txt").read_bytes() == original_a
+    assert (workspace / "b.txt").read_bytes() == original_b
 
 
 def test_bounded_command_success_and_nonzero_exit(workspace: Path) -> None:
@@ -846,6 +849,7 @@ def test_bounded_command_ignores_broken_pipe_drain(
     assert outcome == {"ok": True, "exit_code": 0, "stdout": "", "stderr": ""}
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are unavailable")
 def test_bounded_command_timeout_killpg_fallback(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

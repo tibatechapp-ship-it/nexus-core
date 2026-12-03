@@ -1,0 +1,16 @@
+# Optional runtime extras not covered by requirements.txt (dev + voice + tui) or
+# requirements-docker.txt (novamind + infrastructure clients). Keep this list
+# aligned with certification, observability and embeddings in pyproject.toml.
+# Keep this list aligned with the remaining extras in pyproject.toml.
+
+# ── certification ──────────────────────────────────────────────────────────
+cryptography>=46.0.6
+
+# ── observability ──────────────────────────────────────────────────────────
+opentelemetry-api>=1.45.2
+opentelemetry-sdk>=1.45.1
+opentelemetry-exporter-otlp-proto-grpc>=1.45.2
+prometheus-client>=0.19
+
+# ── embeddings ─────────────────────────────────────────────────────────────
+openai>=3.36.1

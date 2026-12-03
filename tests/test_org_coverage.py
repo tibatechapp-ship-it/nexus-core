@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -44,7 +45,7 @@ class TestSandboxEdges:
     @pytest.fixture()
     def runner(self) -> WorkspaceRunner:
         return WorkspaceRunner(SandboxLimits(timeout_s=20, mem_mb=256,
-                                             cpu_s=20))
+                                             cpu_s=20, allow_process=True))
 
     def test_whole_copy_nested_dirs(self, tmp_path: Path) -> None:
         deep = tmp_path / "a" / "b"
@@ -73,7 +74,7 @@ class TestSandboxEdges:
             wt.cleanup()
 
     def test_run_with_extra_env(self, runner: WorkspaceRunner) -> None:
-        result = runner.run(["python3", "-c",
+        result = runner.run([sys.executable, "-c",
                              "import os; print(os.environ.get('ORG_X', ''))"],
                             Path("."), extra_env={"ORG_X": "1"})
         assert "1" in result.stdout

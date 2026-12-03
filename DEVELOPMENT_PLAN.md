@@ -1,38 +1,24 @@
-# DEVELOPMENT_PLAN.md
+# Development plan
 
-## الحالة
-17 مفتاح (7 Ollama + 10 OpenRouter)، Circuit Breaker، 3s استجابة.
+This file is a short entry point, not a second roadmap. The active release and
+product plan is [`docs/V2_ROADMAP.md`](docs/V2_ROADMAP.md); current runtime
+ownership and remaining NovaMind migration work are tracked in
+[`docs/NEXUS_NOVAMIND_UNIFICATION.md`](docs/NEXUS_NOVAMIND_UNIFICATION.md).
+The package version is maintained only in `pyproject.toml`.
 
-## محظور
-1. لا تعدّل llm_router.py دون فهم Circuit Breaker
-2. لا تحذف cooldowns.json أثناء التشغيل
-3. لا تلمس .env أو *.secret
-4. لا force push / reset --hard
-5. لا تعدّل docs/legacy/ أو scripts/chess/
+## Development requirements
 
-## المرحلة 1: E2E (يوم 1)
-tests/test_e2e_chat.py بـ httpx
-- test_chat_arabic_response
-- test_chat_streaming_events
-- test_auth_required
-- test_provider_fallback
-pytest -v → 4 passed
+- Preserve the stdlib-only framework runtime; integrations remain optional
+  extras.
+- Keep the required framework test gate at 95% coverage and retain the
+  explicitly non-blocking status of the NovaMind report lane.
+- Keep sandbox and approval paths fail-closed. Do not weaken isolation,
+  permissions, or human approval to make a test pass.
+- Never commit credentials or runtime data, and do not rewrite or delete
+  historical files without preserving their history.
 
-## المرحلة 2: تفكيك unified_ui.html
-1616 → 300 HTML + CSS + JS
+## Local checks
 
-## المرحلة 3: توثيق
-README + ARCHITECTURE + PROVIDERS
-
-## المرحلة 4: print→logger
-src/ فقط، 900 موضع
-
-## المرحلة 5: تفكيك unified_bot.py
-1913 → 200 سطر
-
-## الأولويات
-1. E2E (2h) ⭐
-2. UI split (4h)
-3. Docs (2h)
-4. logger (4h)
-5. Bot split (8h)
+Install development tooling with `python -m pip install -e ".[dev,tui]"`, then
+run `make check`. See [`docs/TESTING.md`](docs/TESTING.md) for individual gates
+and platform requirements.

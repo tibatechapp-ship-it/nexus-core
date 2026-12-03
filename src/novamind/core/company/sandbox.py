@@ -2,10 +2,13 @@
 import os
 import shutil
 import logging
-import resource
 import time
 from pathlib import Path
 from typing import Dict, List, Any, Optional
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None  # type: ignore[assignment]
 
 logger = logging.getLogger("Sandbox")
 

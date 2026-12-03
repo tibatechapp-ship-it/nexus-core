@@ -13,7 +13,7 @@ import pytest
 from src.org.agents import AgentRuntime, ToolRegistry
 from src.org.contracts import Claim, Evidence, Mission
 from src.org.providers import ProviderConfig, ProviderPool
-from src.org.sandbox import WorkspaceRunner, Worktree
+from src.org.sandbox import SandboxLimits, WorkspaceRunner, Worktree
 from src.org.store import OrgStore
 from src.org.verification import VerificationEngine
 
@@ -32,7 +32,10 @@ def mission(store: OrgStore) -> Mission:
 def engine(store: OrgStore) -> VerificationEngine:
     runtime = AgentRuntime(ProviderPool([ProviderConfig()]), ToolRegistry(),
                            store)
-    return VerificationEngine(runtime, store, WorkspaceRunner())
+    local_test_runner = WorkspaceRunner(
+        SandboxLimits(allow_process=True)
+    )
+    return VerificationEngine(runtime, store, local_test_runner)
 
 
 class TestClaimResolution:

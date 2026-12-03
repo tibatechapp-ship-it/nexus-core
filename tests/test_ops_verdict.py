@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ from src.ops.verdict import (
 
 class TestSandboxPolicy:
     def test_defaults_declared(self) -> None:
-        """الافتراضات المعلنة: شبكة none وجذر للقراءة ومستخدم معلن."""
+        """السياسة تعلن شبكة none، لكن مشغّل العملية لا يحجب الشبكة."""
         policy = SandboxPolicy()
         assert policy.network == "none" and policy.read_only_root
         assert policy.user == "nobody" and policy.container_runner is None
@@ -41,6 +42,11 @@ class TestSandboxPolicy:
             SandboxPolicy(read_only_root=False)
         with pytest.raises(ValueError, match="مستخدم"):
             SandboxPolicy(user="")
+
+    def test_isolated_runner_rejects_unwired_container_runner(self) -> None:
+        policy = SandboxPolicy(container_runner=lambda _code, _name: {})
+        with pytest.raises(NotImplementedError, match="container execution"):
+            IsolatedRunner(policy)
 
 
 class TestIsolatedRunner:
@@ -62,6 +68,7 @@ class TestIsolatedRunner:
                              timed_out=True)
         assert "المهلة" in killed.summary()
 
+    @pytest.mark.skipif(os.name == "nt", reason="RLIMIT_AS is unavailable on Windows")
     def test_memory_limit_enforced(self) -> None:
         """سقف الذاكرة مفروض فعليًا — طلب ضخم يفشل بدل أن يقتل المضيف."""
         policy = SandboxPolicy(memory_bytes=32_000_000, cpu_seconds=5,

@@ -200,6 +200,7 @@ def test_d5_run_cmd_caps_output_while_reading(tmp_path: Path) -> None:
     assert res["truncated"] is True
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are unavailable")
 def test_d5_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:
     """EXPLOIT: a timed-out parent leaves grandchildren alive holding pipes.
 
@@ -321,7 +322,7 @@ def test_d7_ruff_is_a_hard_gate_in_ci() -> None:
     for ln in ruff_lines:
         assert "|| true" not in ln, ln
     probe = subprocess.run(
-        ["python3", "-m", "ruff", "check", "."],
+        [sys.executable, "-m", "ruff", "check", "."],
         cwd=str(_ROOT), capture_output=True, text=True, timeout=120,
     )
     assert probe.returncode == 0, probe.stdout
@@ -355,6 +356,7 @@ def test_d9_workbench_guard_requires_token_for_mutations(monkeypatch) -> None:
     import importlib.util
     import sys
 
+    pytest.importorskip("sse_starlette")
     from fastapi.testclient import TestClient
 
     name = "_nexus_workbench_guard_d9"
@@ -484,6 +486,14 @@ def test_d11_run_mizan_exists_and_matches_ci_bandit_surface() -> None:
     assert "bandit -r" in ci_text
     for target in targets:
         assert target in ci_text, f"{target} not in ci.yml bandit surface"
+
+
+def test_ci_dependency_audit_reads_project_manifests() -> None:
+    """The dependency gate must audit declared deps, not its fresh CI venv."""
+    ci_text = (_WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    assert "pip-audit -r requirements.txt" in ci_text
+    assert "-r requirements-docker.txt" in ci_text
+    assert "-r requirements-extras.txt --desc on" in ci_text
 
 
 def test_d11_degraded_run_writes_valid_sarif(monkeypatch) -> None:

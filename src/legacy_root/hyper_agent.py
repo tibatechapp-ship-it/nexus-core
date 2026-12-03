@@ -30,12 +30,15 @@ from __future__ import annotations
 import json
 import os
 import re
-import resource
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+try:
+    import resource
+except ImportError:  # pragma: no cover - Windows
+    resource = None  # type: ignore[assignment]
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
@@ -132,6 +135,8 @@ def _make_limits() -> Callable[[], None]:
             pass
 
     def _apply() -> None:
+        if resource is None:
+            return
         _setlim(resource.RLIMIT_CPU, MAX_TIMEOUT)
         _setlim(resource.RLIMIT_FSIZE, MAX_FSIZE)
         try:

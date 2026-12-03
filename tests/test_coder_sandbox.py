@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -152,6 +153,7 @@ def test_safe_target_rejects(tmp_path: Path, bad_path: str) -> None:
         _safe_target(tmp_path, bad_path)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="resource.RLIMIT is unavailable on Windows")
 def test_make_limits_applies_the_three_caps(monkeypatch: pytest.MonkeyPatch) -> None:
     """CPU/FSIZE/NPROC caps are requested — setrlimit is MOCKED because a real
     call would re-limit the WHOLE pytest process (threads + CPU) and poison
@@ -169,6 +171,7 @@ def test_make_limits_applies_the_three_caps(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(seen) == 3
 
 
+@pytest.mark.skipif(os.name == "nt", reason="resource.RLIMIT is unavailable on Windows")
 def test_make_limits_tolerates_platform_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     """A platform refusing setrlimit must not crash the sandbox bootstrap."""
     import src.coder.sandbox as sb

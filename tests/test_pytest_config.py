@@ -6,6 +6,7 @@ between pyproject.toml, the CI workflow and the P1-1 novamind subset.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tomllib
@@ -19,6 +20,12 @@ COVERAGE_SCRIPT = ROOT / "scripts/novamind_coverage.py"
 
 def _pyproject() -> dict:
     return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+
+
+def _requirement_name(specification: str) -> str:
+    match = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", specification.strip())
+    assert match is not None, f"invalid requirement: {specification!r}"
+    return re.sub(r"[-_.]+", "-", match.group()).lower()
 
 
 def test_pytest_ini_is_not_a_second_config_source() -> None:
@@ -35,6 +42,47 @@ def test_pyproject_carries_strict_options_and_registered_markers() -> None:
     assert options["pythonpath"] == [".", "src"]
     names = {entry.split(":", 1)[0] for entry in options["markers"]}
     assert {"adversarial", "slow", "integration", "unit"} <= names
+
+
+def test_dev_extra_covers_make_check_tooling_and_minimum_python_target() -> None:
+    config = _pyproject()
+    dev_dependencies = {
+        _requirement_name(dependency)
+        for dependency in config["project"]["optional-dependencies"]["dev"]
+    }
+    assert {"mypy", "ruff", "pytest", "pytest-cov"} <= dev_dependencies
+    requirements = {
+        _requirement_name(line)
+        for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    expected_manifest = {
+        _requirement_name(dependency)
+        for extra in ("dev", "voice", "tui")
+        for dependency in config["project"]["optional-dependencies"][extra]
+    }
+    assert requirements == expected_manifest
+    optional_runtime_extras = {
+        "certification",
+        "observability",
+        "embeddings",
+    }
+    audit_requirements = {
+        _requirement_name(line)
+        for line in (ROOT / "requirements-extras.txt")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    expected_audit_requirements = {
+        _requirement_name(dependency)
+        for extra in optional_runtime_extras
+        for dependency in config["project"]["optional-dependencies"][extra]
+    }
+    assert audit_requirements == expected_audit_requirements
+    minimum_python = config["project"]["requires-python"].removeprefix(">=")
+    assert config["tool"]["mypy"]["python_version"] == minimum_python
+    assert config["tool"]["mypy"]["platform"] == "linux"
 
 
 def test_coverage_floor_is_single_canonical_95() -> None:

@@ -109,10 +109,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Audit dependencies (pip-audit)
+      - name: Audit container and development manifests
         run: |
           python -m pip install --upgrade pip pip-audit
-          pip-audit --desc on
+          pip-audit -r requirements.txt -r requirements-docker.txt \
+            -r requirements-extras.txt --desc on
 
       - name: Install bandit
         run: |
