@@ -19,6 +19,10 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![Release](https://img.shields.io/github/v/release/tibatechapp-ship-it/nexus-core)](https://github.com/tibatechapp-ship-it/nexus-core/releases)
 
+**nexus-core** من إنتاج **Vixona Technologies** — استوديو هندسة ذكاء اصطناعي. للاستفسار التجاري أو التكامل أو الدعم: [vixonasupport@gmail.com](mailto:vixonasupport@gmail.com?subject=%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%D8%A9%20nexus-core).
+
+[مشاريع Vixona](https://github.com/tibatechapp-ship-it/vixona) · [طلب استشارة](mailto:vixonasupport@gmail.com?subject=%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%D8%A9%20nexus-core) · [الإبلاغ عن ثغرة](SECURITY.md) · [دليل المساهمة](CONTRIBUTING.md) · [قواعد السلوك](CODE_OF_CONDUCT.md) · [سجل الإصدارات](CHANGELOG.md) · [التوثيق](https://tibatechapp-ship-it.github.io/nexus-core/)
+
 ---
 
 ## ⚡ ما الذي يميّز هذا المشروع؟
