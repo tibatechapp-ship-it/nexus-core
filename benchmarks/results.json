@@ -1,6 +1,6 @@
 {
   "schema": "nexus.benchmark/v1",
-  "generated_at": "2026-12-03T21:20:35+00:00",
+  "generated_at": "2026-12-04T05:17:05+00:00",
   "provider": "mock",
   "model": "",
   "scenarios": [
@@ -44,7 +44,7 @@
         "approach": "react",
         "quality": 1.0,
         "steps": 2,
-        "wall_ms": 0.06,
+        "wall_ms": 0.04,
         "notes": []
       },
       "verdict": {
@@ -61,7 +61,7 @@
         "approach": "procedural",
         "quality": 1.0,
         "steps": 2,
-        "wall_ms": 0.02,
+        "wall_ms": 0.01,
         "notes": []
       },
       "react": {
